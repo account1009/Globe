@@ -81,6 +81,8 @@
         <ul>
           <li>GoBird is now called Globe, and has a new icon</li>
           <li>Globe takes over your bookmarks, history, tabs and settings from GoBird when it starts for the first time. After that, you can remove GoBird</li>
+          <li>Tabs that you have not looked at for an hour are unloaded, which gives their memory back, and return where you left them. Preferences has other times, and “Never”</li>
+          <li>Globe takes less memory, and less of the processor while pages scroll and when you switch tabs</li>
         </ul>
       </description>
     </release>

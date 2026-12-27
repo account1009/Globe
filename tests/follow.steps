@@ -1,0 +1,18 @@
+# Following a link seconds after the page was resized, and scrolling: the last picture has to show the page scrolled.
+wait 4.5
+click 50 60
+wait 1.5
+key alt+Left
+wait 1.5
+move 300 400
+wait 0.3
+scroll 5
+wait 1
+shot scrolled
+key ctrl+t
+wait 1
+key ctrl+w
+wait 1
+scroll 3
+wait 1
+shot scrolled_more

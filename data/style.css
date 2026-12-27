@@ -19,6 +19,8 @@ popover.tab-list row button { opacity: 0; }
 popover.tab-list row:hover button, popover.tab-list row:focus-within button { opacity: 1; }
 /* As much space above the tabs as above the address, and below them. The bars have 3px of it themselves. */
 tabbar tabbox { padding-top: 3px; padding-bottom: 3px; min-height: 32px; }
+/* Fading from one tab to the other would draw the bar ten times for each switch. */
+tabbar tab, tabbar tabbox > separator { transition: none; }
 tabbar tab { min-height: 24px; }
 tabbar tabbox > separator { margin-top: 8px; margin-bottom: 8px; }
 tab .tab-close-button.instead-of-icon { min-width: 16px; min-height: 16px; padding: 0; margin: 0; border-radius: 8px; background-color: alpha(currentColor, .15); }
@@ -42,3 +44,6 @@ window.incognito .top-bar.raised {
   background-position: 160px -9px;
   background-repeat: no-repeat;
 }
+
+/* Round corners below the page would cut it, and GTK would have to draw all of it for each frame. */
+window.browser.csd { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }

@@ -33,7 +33,7 @@ kinds! {
     Alert Confirm Prompt DismissDialog BeforeUnload ExternalUrl Permission CancelPermission PasteConfirm Auth CancelAuth
     FilePicker ColorPicker DatePicker Select CloseSelect ContextMenu Fullscreen Download DownloadRemoved DownloadPath
     SetClipboard ReadClipboard SetClipboardItem Notification NotificationClose Error InputMethod Validation
-    SearchSuggestions Quit Settings Disconnected
+    SearchSuggestions Quit Settings Disconnected FrameRetired Discard
 }
 
 pub const LOADING: i64 = 1;
@@ -165,6 +165,11 @@ extern "C" fn on_frame(raw: *const GbFrame) {
     });
 }
 
+/// The engine calls the format of its frames ARGB, but pages are opaque. GTK can only pass opaque ones to the compositor of
+/// the desktop when something of the window, such as a shadow, is above them.
+const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
+const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+
 fn dmabuf_texture(raw: &GbFrame, lease: Lease) -> Option<gdk::Texture> {
     let fds = raw.fds;
     let planes = raw.n_planes as usize;
@@ -178,7 +183,7 @@ fn dmabuf_texture(raw: &GbFrame, lease: Lease) -> Option<gdk::Texture> {
         .set_display(&gdk::Display::default()?)
         .set_width(raw.buffer_width as u32)
         .set_height(raw.buffer_height as u32)
-        .set_fourcc(raw.fourcc)
+        .set_fourcc(if raw.fourcc == ARGB8888 { XRGB8888 } else { raw.fourcc })
         .set_modifier(raw.modifier)
         .set_n_planes(raw.n_planes)
         .set_premultiplied(true);
@@ -217,9 +222,8 @@ pub fn negotiate_dmabuf(display: &gdk::Display) {
     if std::env::var_os("GLOBE_NO_DMABUF").is_some() {
         return;
     }
-    const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
     let formats = display.dmabuf_formats();
-    let modifiers: Vec<u64> = (0..formats.n_formats()).map(|i| formats.format(i)).filter(|f| f.0 == ARGB8888).map(|f| f.1).collect();
+    let modifiers: Vec<u64> = (0..formats.n_formats()).map(|i| formats.format(i)).filter(|f| f.0 == XRGB8888).map(|f| f.1).collect();
     if modifiers.is_empty() {
         return;
     }
@@ -244,6 +248,23 @@ pub fn show_frames(view: u64, show: impl Fn(Frame) + 'static) {
 pub fn destroy_view(view: u64) {
     FRAMES.with_borrow_mut(|views| views.remove(&view));
     unsafe { ffi::gb_view_destroy(view) };
+}
+
+/// What the engine and the bridge keep of a page that was unloaded: its history, the state of its site, and its scrolling.
+pub struct Discarded(u64);
+impl Discarded {
+    /// The view still has to be destroyed. There is nothing if the page has to stay.
+    pub fn from_view(view: u64) -> Option<Self> {
+        Some(unsafe { ffi::gb_view_discard(view) }).filter(|id| *id != 0).map(Self)
+    }
+    pub fn restore(self, view: u64) -> bool {
+        unsafe { ffi::gb_view_restore(view, self.0) }
+    }
+}
+impl Drop for Discarded {
+    fn drop(&mut self) {
+        unsafe { ffi::gb_forget_discarded(self.0) };
+    }
 }
 
 pub fn load(view: u64, url: &str) {

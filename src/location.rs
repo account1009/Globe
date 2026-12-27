@@ -23,6 +23,8 @@ pub struct Inner {
     pub root: gtk::Stack,
     address: gtk::Label,
     site_menu: gio::Menu,
+    /// Whether the page is bookmarked, muted and plays sound in the menu as it is.
+    site_menu_for: Cell<Option<(bool, bool, bool)>>,
     site_menu_button: gtk::MenuButton,
     zoom: gtk::Button,
     reload: gtk::Button,
@@ -130,7 +132,7 @@ impl Location {
         root.add_named(&display, Some("display"));
         root.add_named(&entry, Some("edit"));
         let this = Location(Rc::new(Inner {
-            root, address, site_menu, site_menu_button, zoom, reload, progress, entry, popover, list, private,
+            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, zoom, reload, progress, entry, popover, list, private,
             suggestions: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
             updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
         }));
@@ -296,11 +298,18 @@ impl Location {
         self.reload.set_action_name(Some(if loading { "win.stop" } else { "win.reload" }));
         self.show_loading(loading);
 
+        self.fill_site_menu(store::is_bookmarked(&url), tab.has(engine::MUTED), tab.has(engine::PLAYS_AUDIO));
+    }
+
+    /// GTK makes new buttons for a menu whenever it changes, so it is left alone if the page needs the same one.
+    fn fill_site_menu(&self, marked: bool, muted: bool, plays: bool) {
+        if self.site_menu_for.replace(Some((marked, muted, plays))) == Some((marked, muted, plays)) {
+            return;
+        }
         self.site_menu.remove_all();
-        let marked = store::is_bookmarked(&url);
         let mut items = vec![("_Find…", "win.find")];
-        if tab.has(engine::MUTED) || tab.has(engine::PLAYS_AUDIO) {
-            items.push((if tab.has(engine::MUTED) { "Un_mute Tab" } else { "_Mute Tab" }, "win.mute"));
+        if muted || plays {
+            items.push((if muted { "Un_mute Tab" } else { "_Mute Tab" }, "win.mute"));
         }
         items.push((if marked { "Edit _Bookmark…" } else { "Add _Bookmark…" }, "win.bookmark"));
         items.push(("_Security & Permissions", "win.security"));

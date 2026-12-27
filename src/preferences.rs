@@ -18,6 +18,9 @@ const LOCAL_DOMAINS: [&str; 8] = ["lan", "home", "home.arpa", "internal", "intra
 
 const THEMES: [&str; 3] = ["system", "light", "dark"];
 
+/// After how many minutes out of sight a page is unloaded. The engine never does it with 0.
+const UNLOAD_TIMES: [(i64, &str); 5] = [(15, "After 15 Minutes"), (30, "After 30 Minutes"), (60, "After 1 Hour"), (120, "After 2 Hours"), (0, "Never")];
+
 const ZOOMS: [i64; 7] = [75, 90, 100, 110, 125, 150, 200];
 
 pub fn send_to_engine() {
@@ -51,15 +54,22 @@ pub fn prepare_engine_profile(profile: &std::path::Path) {
             _ => json!(LOCAL_DOMAINS),
         };
     }
+    // The engine waits for two hours unless something else was chosen, and so did every version without this preference.
+    let unload_after = &mut settings["tabs"]["discardHiddenTabsAfterMinutes"];
+    if !store::flag("unload-prepared", false) && (unload_after.is_null() || *unload_after == 120) {
+        *unload_after = json!(60);
+    }
     if settings == before {
+        store::set("unload-prepared", true);
         store::set("dns-prepared", true);
         return;
     }
     let saved = std::fs::create_dir_all(profile.join("config")).and_then(|_| std::fs::write(&path, settings.to_string()));
     if let Err(error) = saved {
         eprintln!("Globe: cannot prepare the engine's settings: {error}");
-    } else if first_time {
+    } else {
         store::set("dns-prepared", true);
+        store::set("unload-prepared", true);
     }
 }
 
@@ -339,6 +349,14 @@ pub fn show(window: &Window) {
         send_to_engine();
     });
     pages.add(&zoom);
+    let current = engine::settings()["tabs"]["discardHiddenTabsAfterMinutes"].as_i64().unwrap_or(120);
+    let names: Vec<_> = UNLOAD_TIMES.iter().map(|time| time.1).collect();
+    let unload = adw::ComboRow::builder().title("Unload Hidden Tabs").subtitle("Frees their memory. They load again when you return to them")
+        .model(&gtk::StringList::new(&names)).selected(UNLOAD_TIMES.iter().position(|time| time.0 == current).unwrap_or(3) as u32).build();
+    unload.connect_selected_notify(|row| {
+        engine::update_settings(&json!({ "tabs": { "discardHiddenTabsAfterMinutes": UNLOAD_TIMES[row.selected() as usize].0 } }));
+    });
+    pages.add(&unload);
     pages.add(&switch("Ask Sites Not to Sell Your Data", "Sends the Global Privacy Control signal", "privacy-control", true));
     pages.add(&switch("Inspect Element", "Show it in the menu of pages, for web developers", "developer-tools", false));
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The widget that shows a page's frames and passes input on to it.
-use crate::{engine::{self, Frame}, ffi, shortcuts};
+use crate::{engine::{self, Frame}, ffi, shortcuts, store, window::Window};
 use adw::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk, prelude::*};
 use std::{cell::{Cell, RefCell}, collections::VecDeque, time::{Duration, Instant}};
@@ -11,6 +11,8 @@ const PRECISE_ENDED: i32 = 3;
 /// How many device-independent pixels one notch of a wheel scrolls.
 const NOTCH: f64 = 120.0;
 /// How long a page gets to show a new size by itself, and then between the times that Globe asks for it.
+/// Enough for a tab in the overview on a screen with many pixels.
+const PREVIEW_WIDTH: f32 = 480.0;
 const RESIZE_WAIT: Duration = Duration::from_millis(100);
 const REPAINT_WAIT: Duration = Duration::from_millis(500);
 const BUFFER_WAIT: Duration = Duration::from_millis(30);
@@ -26,6 +28,8 @@ mod imp {
     pub struct PageView {
         pub view: Cell<u64>,
         pub frame: RefCell<Option<Frame>>,
+        /// Stands in for the last frame of a page that was out of sight for so long that its memory was taken back.
+        pub preview: RefCell<Option<gdk::Texture>>,
         pub viewport: Cell<(i32, i32, f64)>,
         /// When the page last got a size or was asked to paint at it, and how often it was asked.
         pub asked_for_size: Cell<Option<(Instant, u32)>>,
@@ -45,6 +49,10 @@ mod imp {
         pub next_input: Cell<u64>,
         pub on_shortcut: RefCell<Option<Box<dyn Fn(u32, gdk::ModifierType)>>>,
         pub on_frame: RefCell<Option<Box<dyn Fn()>>>,
+        /// Hands frames to the compositor of the desktop where that is possible, rather than drawing them into the window.
+        pub offload: gtk::GraphicsOffload,
+        /// The shade of the pixel under the page, which is another one each time that the page is drawn.
+        pub shade: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -67,7 +75,13 @@ mod imp {
             widget.set_hexpand(true);
             widget.set_vexpand(true);
             widget.set_overflow(gtk::Overflow::Hidden);
+            self.offload.set_child(Some(&glib::Object::new::<Canvas>()));
+            self.offload.set_parent(&*widget);
             widget.add_input();
+        }
+
+        fn dispose(&self) {
+            self.offload.unparent();
         }
     }
 
@@ -80,6 +94,7 @@ mod imp {
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
             self.obj().update_viewport();
+            self.offload.size_allocate(&gtk::Allocation::new(0, 0, width, height), -1);
             // Menus and lists of the page are children, which a widget without a layout manager has to place itself.
             let mut child = self.obj().first_child();
             while let Some(widget) = child {
@@ -90,25 +105,15 @@ mod imp {
             }
         }
 
+        /// When nothing but a frame that is handed over has changed, GTK does not draw the window, and GDK keeps the content
+        /// that it drew last, along with the frame in it. The engine has two buffers for its frames. It could not get that
+        /// one back, and the page would stand still. So one pixel below the page changes with each frame.
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
-            let widget = self.obj();
-            let (width, height) = (widget.width() as f32, widget.height() as f32);
-            let Some(frame) = self.frame.borrow().clone() else { return };
-            // A frame keeps its size until the page has painted one of the new size, rather than being stretched.
-            let scale = widget.scale() as f32;
-            // With a fractional scale the page can begin between two pixels of the screen, which would blur it.
-            if let Some(native) = widget.native()
-                && let Some(origin) = widget.compute_point(&native, &graphene::Point::zero())
-            {
-                let (left, top) = native.surface_transform();
-                let shift = |at: f64| (((at * scale as f64).round() - at * scale as f64) / scale as f64) as f32;
-                snapshot.translate(&graphene::Point::new(shift(origin.x() as f64 + left), shift(origin.y() as f64 + top)));
+            if self.frame.borrow().is_some() {
+                let shade = if self.shade.replace(!self.shade.get()) { 0.0 } else { 1.0 };
+                snapshot.append_color(&gdk::RGBA::new(shade, shade, shade, 1.0), &graphene::Rect::new(2.0, 2.0, 1.0, 1.0));
             }
-            let bounds = graphene::Rect::new(0.0, 0.0, frame.texture.width() as f32 / scale, frame.texture.height() as f32 / scale);
-            let painted = graphene::Rect::new(0.0, 0.0, (frame.width as f32 / scale).min(width), (frame.height as f32 / scale).min(height));
-            snapshot.push_clip(&painted);
-            snapshot.append_scaled_texture(&frame.texture, gsk::ScalingFilter::Linear, &bounds);
-            snapshot.pop();
+            self.parent_snapshot(snapshot);
         }
 
         fn map(&self) {
@@ -117,7 +122,6 @@ mod imp {
             if view != 0 {
                 unsafe { ffi::gb_view_set_visible(view, true) };
             }
-            self.obj().update_viewport();
         }
 
         fn unmap(&self) {
@@ -135,7 +139,7 @@ mod imp {
             if let Some(surface) = widget.native().and_then(|native| native.surface()) {
                 surface.connect_scale_notify(glib::clone!(#[weak] widget, move |_| {
                     widget.update_viewport();
-                    widget.queue_draw();
+                    widget.redraw();
                 }));
             }
             if let Some(im) = &*self.im.borrow() {
@@ -150,6 +154,58 @@ mod imp {
             self.parent_unrealize();
         }
     }
+}
+
+/// Shows the frames of the page that it is in. Nothing else may be drawn here, or the frames could not be handed over.
+mod canvas {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct Canvas;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Canvas {
+        const NAME: &'static str = "GlobeCanvas";
+        type Type = super::Canvas;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for Canvas {}
+
+    impl WidgetImpl for Canvas {
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let widget = self.obj();
+            let (width, height) = (widget.width() as f32, widget.height() as f32);
+            let Some(page) = widget.ancestor(PageView::static_type()).and_downcast::<PageView>() else { return };
+            let Some(frame) = page.imp().frame.borrow().clone() else {
+                if let Some(preview) = &*page.imp().preview.borrow() {
+                    snapshot.append_texture(preview, &graphene::Rect::new(0.0, 0.0, width, height));
+                }
+                return;
+            };
+            // A frame keeps its size until the page has painted one of the new size, rather than being stretched.
+            let scale = page.scale() as f32;
+            // With a fractional scale the page can begin between two pixels of the screen, which would blur it.
+            if let Some(native) = widget.native()
+                && let Some(origin) = widget.compute_point(&native, &graphene::Point::zero())
+            {
+                let (left, top) = native.surface_transform();
+                let shift = |at: f64| (((at * scale as f64).round() - at * scale as f64) / scale as f64) as f32;
+                snapshot.translate(&graphene::Point::new(shift(origin.x() as f64 + left), shift(origin.y() as f64 + top)));
+            }
+            let bounds = graphene::Rect::new(0.0, 0.0, frame.texture.width() as f32 / scale, frame.texture.height() as f32 / scale);
+            let painted = graphene::Rect::new(0.0, 0.0, (frame.width as f32 / scale).min(width), (frame.height as f32 / scale).min(height));
+            snapshot.push_clip(&painted);
+            snapshot.append_texture(&frame.texture, &bounds);
+            snapshot.pop();
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct Canvas(ObjectSubclass<canvas::Canvas>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 glib::wrapper! {
@@ -206,8 +262,9 @@ impl PageView {
         imp.viewport.set((0, 0, 0.0));
         engine::show_frames(view, glib::clone!(#[weak(rename_to = widget)] self, move |frame| {
             widget.imp().frame.replace(Some(frame));
+            widget.imp().preview.take();
             widget.check_size();
-            widget.queue_draw();
+            widget.redraw();
             if let Some(callback) = &*widget.imp().on_frame.borrow() {
                 callback();
             }
@@ -227,7 +284,18 @@ impl PageView {
         if view != 0 {
             engine::destroy_view(view);
         }
-        self.queue_draw();
+        self.redraw();
+    }
+
+    /// GTK has nothing to make a small picture for the overview from while the compositor of the desktop shows the page.
+    pub fn set_hands_over_frames(&self, on: bool) {
+        self.imp().offload.set_enabled(if on { gtk::GraphicsOffloadEnabled::Enabled } else { gtk::GraphicsOffloadEnabled::Disabled });
+    }
+
+    fn redraw(&self) {
+        if let Some(canvas) = self.imp().offload.child() {
+            canvas.queue_draw();
+        }
     }
 
     pub fn fills_screen(&self) -> bool {
@@ -243,7 +311,23 @@ impl PageView {
 
     /// The last frame, which stays when the page is not on the screen, and how much of it is painted.
     pub fn frame(&self) -> Option<(gdk::Texture, i32, i32)> {
-        self.imp().frame.borrow().as_ref().map(|frame| (frame.texture.clone(), frame.width as i32, frame.height as i32))
+        let frame = self.imp().frame.borrow().as_ref().map(|frame| (frame.texture.clone(), frame.width as i32, frame.height as i32));
+        frame.or_else(|| self.imp().preview.borrow().as_ref().map(|preview| (preview.clone(), preview.width(), preview.height())))
+    }
+
+    /// Replaces the last frame by a small picture of it, which is enough for the overview and until the page paints again.
+    pub fn shrink_frame(&self) {
+        let imp = self.imp();
+        let Some(frame) = imp.frame.take() else { return };
+        self.redraw();
+        let Some(renderer) = self.native().and_then(|native| native.renderer()) else { return };
+        let shrink = (PREVIEW_WIDTH / frame.width as f32).min(1.0);
+        let size = |length: i32| length as f32 * shrink;
+        let snapshot = gtk::Snapshot::new();
+        let bounds = graphene::Rect::new(0.0, 0.0, size(frame.texture.width()), size(frame.texture.height()));
+        snapshot.append_scaled_texture(&frame.texture, gsk::ScalingFilter::Trilinear, &bounds);
+        let painted = graphene::Rect::new(0.0, 0.0, size(frame.width).round(), size(frame.height).round());
+        imp.preview.replace(snapshot.to_node().map(|node| renderer.render_texture(node, Some(&painted))));
     }
 
     /// Calls back for a key that the page made no use of.
@@ -282,10 +366,11 @@ impl PageView {
         }
     }
 
-    fn update_viewport(&self) {
+    pub fn update_viewport(&self) {
         let imp = self.imp();
         let view = imp.view.get();
-        let shown = self.width() > 0 && self.height() > 0;
+        // A page that is out of sight still has the size that it had when it was last seen.
+        let shown = self.is_mapped() && self.width() > 0 && self.height() > 0;
         let (width, height) = if shown { (self.width(), self.height()) } else { self.expected_size() };
         if view == 0 || width <= 0 || height <= 0 {
             return;
@@ -297,20 +382,29 @@ impl PageView {
             unsafe { ffi::gb_view_set_viewport(view, viewport.0, viewport.1, scale) };
             if shown {
                 self.await_size();
+                if let Some(window) = Window::of(self) {
+                    window.resize_hidden_pages_soon();
+                }
             }
         }
     }
 
-    /// About the size that a page in a tab that was never shown will have. GTK gives it none until then, and without one
-    /// the engine would lay the page out with a width of zero, which takes much more memory and misleads its scripts.
+    /// The size that a page will have when its tab is shown. GTK gives it none until then, and without one the engine would
+    /// lay the page out with a width of zero, which takes much more memory and misleads its scripts. A wrong size has it lay
+    /// the page out again as the tab is shown, into larger buffers.
     fn expected_size(&self) -> (i32, i32) {
         if let Some(tabs) = self.ancestor(adw::TabView::static_type())
             && tabs.width() > 0
         {
             return (tabs.width(), tabs.height());
         }
-        // The window is not on the screen yet either.
-        self.root().and_downcast::<gtk::Window>().map_or((0, 0), |window| window.default_size())
+        // The window is not on the screen yet either. It opens as the last one was, which may have filled the screen.
+        let Some(window) = self.root().and_downcast::<gtk::Window>() else { return (0, 0) };
+        let (width, height) = window.default_size();
+        if window.is_maximized() != store::flag("window-maximized", false) {
+            return (width, height);
+        }
+        (store::number("page-width", width as i64) as i32, store::number("page-height", height as i64) as i32)
     }
 
     fn await_size(&self) {

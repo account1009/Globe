@@ -58,6 +58,8 @@ typedef enum {
     GB_EVENT_QUIT,
     GB_EVENT_SETTINGS,         /* s1 all engine settings as JSON, id the last change that is in them */
     GB_EVENT_DISCONNECTED,
+    GB_EVENT_FRAME_RETIRED,    /* the memory of the last frame is wanted back, as the page is out of sight */
+    GB_EVENT_DISCARD,          /* the page was not seen for long: answer with gb_view_discard or gb_view_keep */
 } GbEventKind;
 
 enum { GB_STATE_LOADING = 1, GB_STATE_BACK = 2, GB_STATE_FORWARD = 4, GB_STATE_CRASHED = 8, GB_STATE_AUDIO = 16, GB_STATE_MUTED = 32 };
@@ -114,6 +116,12 @@ char* gb_registrable_domain(const char* url);
 
 uint64_t gb_view_new(bool is_private, double scale, uint64_t page_host);
 void gb_view_destroy(uint64_t view);
+/* Keeps what a page needs to come back after its view is destroyed. Returns 0 if the page has to stay. */
+uint64_t gb_view_discard(uint64_t view);
+void gb_view_keep(uint64_t view);
+/* Brings a discarded page back in a new view. If this returns false, its address has to be loaded instead. */
+bool gb_view_restore(uint64_t view, uint64_t discarded);
+void gb_forget_discarded(uint64_t discarded);
 /* Forgets the cookies and site data of private views, once the last private window is gone. */
 void gb_reset_private_session(void);
 void gb_view_refresh(uint64_t view); /* reports the state of an adopted view */

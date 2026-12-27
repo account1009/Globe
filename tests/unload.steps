@@ -1,0 +1,48 @@
+# A tab that stays hidden for a minute is unloaded, and comes back with its history and place in the page.
+wait 3
+key ctrl+q
+wait 1.5
+sh python3 -c "import json;p='$OUT/data/engine/config/Settings.json';s=json.load(open(p));print(s['tabs']);s['tabs']['discardHiddenTabsAfterMinutes']=1;json.dump(s,open(p,'w'))"
+start http://localhost:PORT/second.html
+wait 3
+shot start
+click 60 180
+wait 1.5
+scroll 5
+wait 1
+shot before
+key ctrl+t
+wait 0.5
+text 127.0.0.1:PORT/second.html
+key Return
+wait 1.5
+key ctrl+t
+wait 0.5
+text 127.0.0.1:PORT/theme.html
+key Return
+wait 2
+sh for h in $(pgrep -f 'ladybird-hub.*'$OUT/data); do pgrep -P $h ladybird-render | wc -l; done; echo page processes before
+wait 100
+sh for h in $(pgrep -f 'ladybird-hub.*'$OUT/data); do pgrep -P $h ladybird-render | wc -l; done; echo page processes after
+move 450 66
+wait 0.6
+shot card
+click 450 66
+wait 0.4
+shot returned_soon
+wait 1.6
+shot returned
+key alt+Left
+wait 1.5
+shot back
+key alt+Right
+wait 1.5
+shot forward
+key ctrl+Tab
+wait 1.5
+shot second
+key ctrl+w
+wait 1
+key ctrl+q
+wait 2
+sh python3 -c "import json;print(json.dumps(json.load(open('$OUT/data/session.json')))[:600])"

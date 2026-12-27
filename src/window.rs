@@ -6,6 +6,10 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
 
+/// A little longer than the animation of the overview.
+const OVERVIEW_CLOSES: Duration = Duration::from_millis(600);
+const HIDDEN_RESIZE_WAIT: Duration = Duration::from_millis(200);
+
 pub struct Inner {
     pub window: adw::ApplicationWindow,
     pub toasts: adw::ToastOverlay,
@@ -34,6 +38,7 @@ pub struct Inner {
     downloads_buttons: [gtk::MenuButton; 2],
     narrow: Cell<bool>,
     menu_tab: RefCell<Option<adw::TabPage>>,
+    resizing: Cell<Option<glib::SourceId>>,
 }
 
 #[derive(Clone)]
@@ -161,6 +166,7 @@ impl Window {
         let window = adw::ApplicationWindow::builder().application(application).title("Globe").content(&sidebar)
             .default_width(store::number("window-width", 1100) as i32).default_height(store::number("window-height", 760) as i32)
             .width_request(360).height_request(294).build();
+        window.add_css_class("browser");
         if private {
             window.add_css_class("incognito");
             let style = adw::StyleManager::default();
@@ -181,7 +187,7 @@ impl Window {
         let this = Window(Rc::new(Inner {
             window, toasts, private, closing: Cell::new(false), tab_list, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
             sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
-            narrow: Cell::new(false), menu_tab: RefCell::new(None),
+            narrow: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(),
         }));
         for on in [true, false] {
             let change = this.weakly(move |window, ()| window.set_narrow(on));
@@ -357,8 +363,24 @@ impl Window {
             window.present();
             Some(window.tabs.clone())
         });
-        self.tabs.connect_indicator_activated(|_, page| if let Some(tab) = app::tab_with_root(&page.child()) {
+        self.tabs.connect_indicator_activated(|_, page| if let Some(tab) = app::tab_with_root(&page.child()).filter(|tab| tab.view() != 0) {
             unsafe { ffi::gb_view_toggle_mute(tab.view()) };
+        });
+        let weak = Rc::downgrade(&self.0);
+        self.overview.connect_open_notify(move |overview| {
+            if overview.is_open() {
+                if let Some(inner) = weak.upgrade() {
+                    Window(inner).all_tabs().iter().for_each(|tab| tab.page.set_hands_over_frames(false));
+                }
+                return;
+            }
+            // The small pictures are still seen while the overview closes.
+            let weak = weak.clone();
+            glib::timeout_add_local_once(OVERVIEW_CLOSES, move || if let Some(inner) = weak.upgrade()
+                && !inner.overview.is_open()
+            {
+                Window(inner).all_tabs().iter().for_each(|tab| tab.page.set_hands_over_frames(true));
+            });
         });
         let weak = Rc::downgrade(&self.0);
         self.overview.connect_create_tab(move |_| {
@@ -511,6 +533,10 @@ impl Window {
         }
         if !self.private {
             store::set("window-maximized", self.window.is_maximized());
+            if self.tabs.width() > 0 && !self.window.is_fullscreen() {
+                store::set("page-width", self.tabs.width());
+                store::set("page-height", self.tabs.height());
+            }
             if !self.window.is_maximized() && !self.window.is_fullscreen() {
                 store::set("window-width", self.window.width());
                 store::set("window-height", self.window.height());
@@ -588,6 +614,21 @@ impl Window {
             self.tab_changed(&tab);
         }
     }
+    /// Pages in other tabs get the new size too, but only the last one while the window is being resized.
+    pub fn resize_hidden_pages_soon(&self) {
+        let weak = Rc::downgrade(&self.0);
+        let id = glib::timeout_add_local_once(HIDDEN_RESIZE_WAIT, move || if let Some(inner) = weak.upgrade() {
+            let window = Window(inner);
+            // It has run, and can't be removed any more.
+            window.resizing.take().map(std::mem::forget);
+            for tab in window.all_tabs().iter().filter(|tab| !tab.page.is_mapped()) {
+                tab.page.update_viewport();
+            }
+        });
+        if let Some(before) = self.resizing.replace(Some(id)) {
+            before.remove();
+        }
+    }
     fn all_tabs(&self) -> Vec<Tab> {
         (0..self.tabs.n_pages()).filter_map(|i| app::tab_with_root(&self.tabs.nth_page(i).child())).collect()
     }
@@ -611,6 +652,10 @@ impl Window {
     /// As with the button of the tab. The page may ask to stay.
     pub fn close_tab(&self, tab: &Tab) {
         self.tabs.close_page(&self.tabs.page(&tab.root));
+    }
+    /// The engine wants to unload a page. The user may have come back to it, and keeps a pinned one at hand.
+    pub fn unload_tab(&self, tab: &Tab) {
+        tab.unload(self.current().as_ref() == Some(tab) || self.tabs.page(&tab.root).is_pinned());
     }
     pub fn tab_was_closed(&self, tab: &Tab) {
         tab.closed.set(true);

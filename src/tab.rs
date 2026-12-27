@@ -25,8 +25,14 @@ pub struct Inner {
     stack: gtk::Stack,
     crash: adw::StatusPage,
     link: gtk::Label,
-    /// The address of a restored tab, which only loads once the tab is shown.
-    waiting: RefCell<Option<String>>,
+    /// A page that only loads once the tab is shown.
+    waiting: RefCell<Option<Waiting>>,
+}
+
+struct Waiting {
+    url: String,
+    /// The page was unloaded, rather than being from the last session.
+    discarded: Option<engine::Discarded>,
 }
 
 #[derive(Clone)]
@@ -123,6 +129,10 @@ impl Tab {
     }
 
     pub fn load(&self, url: &str) {
+        self.open(url, None);
+    }
+
+    fn open(&self, url: &str, discarded: Option<engine::Discarded>) {
         self.waiting.take();
         if self.view() == 0 {
             let view = unsafe { ffi::gb_view_new(self.private, self.page.scale(), 0) };
@@ -134,7 +144,9 @@ impl Tab {
         }
         self.url.replace(url.to_owned());
         self.stack.set_visible_child_name("page");
-        engine::load(self.view(), url);
+        if !discarded.is_some_and(|discarded| discarded.restore(self.view())) {
+            engine::load(self.view(), url);
+        }
         self.focus();
         self.changed();
     }
@@ -142,16 +154,31 @@ impl Tab {
     pub fn load_later(&self, page: &store::Page) {
         self.url.replace(page.url.clone());
         self.title.replace(page.title.clone());
-        self.waiting.replace(Some(page.url.clone()));
+        self.waiting.replace(Some(Waiting { url: page.url.clone(), discarded: None }));
         self.stack.set_visible_child_name("page");
     }
 
-    /// Loads a restored tab that has not been shown before.
+    /// Loads a page that waited for the tab to be shown.
     pub fn wake(&self) {
         let waiting = self.waiting.take();
-        if let Some(url) = waiting {
-            self.load(&url);
+        if let Some(Waiting { url, discarded }) = waiting {
+            self.open(&url, discarded);
         }
+    }
+
+    /// Unloads a page that has not been seen for long, which gives its memory back. It returns once the tab is shown.
+    pub fn unload(&self, needed: bool) {
+        if needed || self.dialog.borrow().is_some() || self.close_requested.get().is_some() {
+            unsafe { ffi::gb_view_keep(self.view()) };
+            return;
+        }
+        let Some(discarded) = engine::Discarded::from_view(self.view()) else { return };
+        self.page.shrink_frame();
+        self.page.detach();
+        self.waiting.replace(Some(Waiting { url: self.url.borrow().clone(), discarded: Some(discarded) }));
+        self.flags.set(self.flags.get() & engine::MUTED);
+        self.changed();
+        app::trim_memory_soon();
     }
 
     pub fn reload(&self, bypass_cache: bool) {
@@ -205,11 +232,17 @@ impl Tab {
                 self.icon.replace(texture);
                 self.changed();
             }
-            Kind::LoadFinish => app::save_session_soon(),
+            Kind::LoadFinish => {
+                app::save_session_soon();
+                app::trim_memory_soon();
+            }
             Kind::LinkHover => {
                 self.link.set_visible(event.s1.is_some());
                 self.link.set_label(&engine::url_for_display(event.text()));
             }
+            // Since the engine said so, the tab may have been shown.
+            Kind::FrameRetired if !self.page.is_mapped() => self.page.shrink_frame(),
+            Kind::FrameRetired => {}
             Kind::Cursor => self.page.set_cursor_from_name(event.s1.as_deref()),
             Kind::Tooltip => self.page.set_tooltip_text(event.s1.as_deref()),
             Kind::KeyUnhandled => self.page.key_was_unhandled(event.id),

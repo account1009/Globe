@@ -75,6 +75,7 @@ struct View {
     WebView::PageBackingStores stores;
     u64 page_id { 0 };
     bool is_private { false };
+    bool visible { false };
     double scale { 1 };
     Optional<Web::HTML::PreparedNavigationDescriptor> menu_link;
 };
@@ -104,6 +105,13 @@ HashMap<u64, HeldFrame>& held_frames()
     return *map;
 }
 u64 s_next_token = 1;
+
+// The histories of pages that were unloaded, by the ID of what the Hub keeps of them.
+HashMap<u64, Optional<WebView::SessionHistorySnapshot>>& discarded_histories()
+{
+    static auto* map = new HashMap<u64, Optional<WebView::SessionHistorySnapshot>>;
+    return *map;
+}
 
 StringView cursor_name(Gfx::StandardCursor cursor)
 {
@@ -245,6 +253,8 @@ public:
         view->scale = scale;
         views().set(id, move(view));
         async_view_set_presents_from_cpu_memory(id, !s_accept_dmabuf);
+        // The Hub only offers to unload pages whose history is kept here.
+        async_view_set_reports_session_history(id, true);
     }
 
     void report_state(u64 id)
@@ -323,6 +333,7 @@ public:
     }
     virtual void view_enter_tooltip_area(u64 id, ByteString text) override { Event(GB_EVENT_TOOLTIP, id).s1(move(text)).send(); }
     virtual void view_leave_tooltip_area(u64 id) override { Event(GB_EVENT_TOOLTIP, id).send(); }
+    virtual void view_discard(u64 id) override { Event(GB_EVENT_DISCARD, id).send(); }
     virtual void view_close(u64 id) override { Event(GB_EVENT_CLOSE, id).send(); }
     virtual void view_activate_tab(u64 id) override { Event(GB_EVENT_ACTIVATE, id).send(); }
     virtual void view_activate_tab_and_window(u64 id) override { Event(GB_EVENT_ACTIVATE, id).send(); }
@@ -415,6 +426,12 @@ public:
             return;
         }
         view->page_id = page_id;
+        // Buffers of a better size replace those that were larger than needed after a resize. Out of sight, the page
+        // paints nothing into them, and the last frame would keep one of the old ones.
+        if (!view->visible && view->stores.displayed_frame().has_value()) {
+            view->stores.clear_backup();
+            Event(GB_EVENT_FRAME_RETIRED, id).send();
+        }
     }
     virtual void view_add_backing_stores(u64 id, Vector<i32> ids, Vector<Gfx::SharedImage> images) override
     {
@@ -425,8 +442,13 @@ public:
     }
     virtual void view_retire_backing_stores(u64 id, Vector<i32> ids) override
     {
-        if (auto* view = find(id))
-            view->stores.retire(ids);
+        auto* view = find(id);
+        if (!view)
+            return;
+        auto had_frame = view->stores.has_usable_front_bitmap();
+        view->stores.retire(ids);
+        if (had_frame && !view->stores.has_usable_front_bitmap())
+            Event(GB_EVENT_FRAME_RETIRED, id).send();
     }
     virtual void view_present_backing_store(u64 id, u64 page_id, i32 bitmap_id, Gfx::IntSize size, double ratio) override
     {
@@ -920,6 +942,36 @@ void gb_view_destroy(uint64_t id)
     if (views().remove(id))
         s_hub->async_destroy_view(id);
 }
+uint64_t gb_view_discard(uint64_t id)
+{
+    HUB_OR_RETURN(0);
+    auto kept = s_hub->view_keep_state_for_discarding(id);
+    if (!kept.has_value())
+        return 0;
+    discarded_histories().set(*kept, s_hub->view_session_history_snapshot(id));
+    return *kept;
+}
+void gb_view_keep(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_decline_discard(id);
+}
+bool gb_view_restore(uint64_t id, uint64_t discarded)
+{
+    HUB_OR_RETURN(false);
+    auto history = discarded_histories().take(discarded);
+    if (!history.has_value())
+        return false;
+    s_hub->async_view_restore_state_of_discarded_tab(id, discarded);
+    return history->has_value() && s_hub->view_restore_session_history_from_snapshot(id, history->release_value());
+}
+void gb_forget_discarded(uint64_t discarded)
+{
+    if (!discarded_histories().remove(discarded))
+        return;
+    HUB_OR_RETURN();
+    s_hub->async_forget_state_of_discarded_tab(discarded);
+}
 void gb_view_refresh(uint64_t id)
 {
     HUB_OR_RETURN();
@@ -967,6 +1019,8 @@ void gb_view_set_frame_rate(uint64_t id, double frames_per_second)
 void gb_view_set_visible(uint64_t id, bool visible)
 {
     HUB_OR_RETURN();
+    if (auto* view = find(id))
+        view->visible = visible;
     s_hub->async_view_set_system_visibility_state(id, visible ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
     s_hub->async_view_set_current_tab_of_window(id, visible);
 }

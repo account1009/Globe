@@ -22,5 +22,14 @@ mod window;
 pub const APP_ID: &str = "io.github.fastrizwaan.Globe";
 
 fn main() -> gtk::glib::ExitCode {
+    // GTK's renderer for Vulkan, which it prefers, takes over 30 MB more here and is no faster. GTK would still load the
+    // drivers for Vulkan, which take another 15 MB.
+    if std::env::var_os("GSK_RENDERER").is_none() && std::env::var_os("GDK_DISABLE").is_none() {
+        // SAFETY: no other thread runs yet.
+        unsafe {
+            std::env::set_var("GSK_RENDERER", "gl");
+            std::env::set_var("GDK_DISABLE", "vulkan");
+        }
+    }
     app::run()
 }

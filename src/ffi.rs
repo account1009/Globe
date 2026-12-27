@@ -39,6 +39,11 @@ pub struct GbFrame {
 type S = *const c_char;
 
 unsafe extern "C" {
+    /// Of glibc.
+    pub fn malloc_trim(keep: usize) -> c_int;
+}
+
+unsafe extern "C" {
     pub fn gb_init(root: S, profile: S, dark: bool, event: extern "C" fn(*const GbEvent), frame: extern "C" fn(*const GbFrame)) -> c_int;
     pub fn gb_shutdown();
     pub fn gb_ui_started();
@@ -56,6 +61,10 @@ unsafe extern "C" {
 
     pub fn gb_view_new(private: bool, scale: f64, page_host: u64) -> u64;
     pub fn gb_view_destroy(view: u64);
+    pub fn gb_view_discard(view: u64) -> u64;
+    pub fn gb_view_keep(view: u64);
+    pub fn gb_view_restore(view: u64, discarded: u64) -> bool;
+    pub fn gb_forget_discarded(discarded: u64);
     pub fn gb_reset_private_session();
     pub fn gb_view_refresh(view: u64);
     pub fn gb_view_load(view: u64, url: S);

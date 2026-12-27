@@ -153,6 +153,7 @@ fn start_engine() {
         return;
     }
     STARTED.set(true);
+    trim_memory_soon();
     unsafe { ffi::gb_ui_started() };
     engine::read_settings();
     preferences::send_to_engine();
@@ -257,10 +258,23 @@ pub fn window_closed(window: &Window) {
     save_session_soon();
 }
 
+/// Gives back memory that is no longer used, which the allocator keeps otherwise. When graphics drivers compile their
+/// shaders for the first time, that is over 60 MB. This waits until what frees the memory is over.
+pub fn trim_memory_soon() {
+    thread_local!(static WAITING: Cell<bool> = const { Cell::new(false) });
+    if !WAITING.replace(true) {
+        glib::timeout_add_seconds_local_once(5, || {
+            WAITING.set(false);
+            unsafe { ffi::malloc_trim(0) };
+        });
+    }
+}
+
 pub fn register(tab: &Tab) {
     TABS.with_borrow_mut(|tabs| tabs.push(tab.clone()));
 }
 pub fn unregister(tab: &Tab) {
+    trim_memory_soon();
     TABS.with_borrow_mut(|tabs| tabs.retain(|other| other != tab));
     let url = tab.url.borrow().clone();
     if !tab.private && !url.is_empty() && url != "about:blank" {
@@ -432,7 +446,7 @@ fn handle(event: Event) {
         Kind::Visit if !tab.private => store::visit(event.text(), event.s2.as_deref().unwrap_or("")),
         Kind::VisitTitle if !tab.private => store::retitle(event.text(), event.s2.as_deref().unwrap_or("")),
         Kind::Visit | Kind::VisitTitle => {}
-        Kind::Close | Kind::Activate | Kind::Fullscreen | Kind::FindResult => {
+        Kind::Close | Kind::Activate | Kind::Fullscreen | Kind::FindResult | Kind::Discard => {
             let Some(window) = Window::of(&tab.root) else { return };
             match event.kind {
                 Kind::Close => window.tab_was_closed(&tab),
@@ -440,6 +454,7 @@ fn handle(event: Event) {
                     window.show_tab(&tab);
                     window.present();
                 }
+                Kind::Discard => window.unload_tab(&tab),
                 Kind::Fullscreen => window.page_fullscreen(&tab, event.a != 0),
                 _ => window.show_find_result(&tab, event.a, event.b),
             }
