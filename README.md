@@ -2,9 +2,15 @@
 
 # GoBird
 
-A web browser for GNOME: a GTK 4 / libadwaita interface in the style of GNOME Web, written in Rust, on the engine of
-[Ladybird](https://ladybird.org). GoBird is an independent project, not made or endorsed by the Ladybird Browser
-Initiative.
+A web browser for GNOME, on the engine of [Ladybird](https://ladybird.org).
+
+- **The engine is Ladybird's own**, as that project builds it, and unchanged in how it works.
+- **The interface is GoBird's own.** It is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its
+  layout follows GNOME Web 51, but it contains none of GNOME Web's code.
+
+GoBird is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.
+
+## Features
 
 - Tabs, a tab overview, incognito windows, bookmarks in a sidebar, history, downloads and session restore
 - DNS over HTTPS from the first start, with a choice of providers
