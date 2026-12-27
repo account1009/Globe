@@ -58,6 +58,14 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.1.1" date="2026-12-27">
+      <description>
+        <ul>
+          <li>The connection setting in Preferences is now called Connection Recovery, and says more clearly what it does</li>
+          <li>The packages leave out some developer files that GoBird does not use</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-27">
       <description>
         <p>The first release of GoBird, on the engine of Ladybird 2026.52.0.</p>
