@@ -96,8 +96,8 @@ void gb_set_proxy(const char* address); /* before gb_start */
 void gb_set_screen(int32_t width, int32_t height); /* in device pixels */
 void gb_shutdown(void);
 void gb_ui_started(void);
-/* Whether the interface is dark, and whether websites are asked to be. */
-void gb_set_dark(bool interface_dark, bool websites_dark);
+/* Whether the interface is dark, whether websites are asked to be, and the color for selected text, as 0xRRGGBB. */
+void gb_set_theme(bool interface_dark, bool websites_dark, uint32_t accent);
 /* Whether frames may stay in GPU memory. The modifiers are those that GTK can import, and only count before gb_init. */
 void gb_set_accept_dmabuf(bool);
 void gb_set_dmabuf_modifiers(const uint64_t* modifiers, size_t count);

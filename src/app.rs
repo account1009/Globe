@@ -148,6 +148,7 @@ fn start_engine() {
     engine::read_settings();
     preferences::send_to_engine();
     style.connect_dark_notify(|_| preferences::apply_theme());
+    style.connect_accent_color_notify(|_| preferences::apply_theme());
     preferences::apply();
 }
 

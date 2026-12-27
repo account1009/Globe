@@ -100,7 +100,7 @@ pub fn apply() {
 
 /// Shows the theme that the settings ask for, in the interface and in web pages.
 pub fn apply_theme() {
-    thread_local!(static APPLIED: Cell<Option<(bool, bool)>> = const { Cell::new(None) });
+    thread_local!(static APPLIED: Cell<Option<(bool, bool, u32)>> = const { Cell::new(None) });
     let appearance = &engine::settings()["appearance"];
     let style = adw::StyleManager::default();
     // This may lead back here, before it returns.
@@ -115,8 +115,11 @@ pub fn apply_theme() {
         Some("dark") => true,
         _ => dark,
     };
-    if APPLIED.replace(Some((dark, websites))) != Some((dark, websites)) {
-        unsafe { ffi::gb_set_dark(dark, websites) };
+    let accent = style.accent_color().to_rgba();
+    let accent = [accent.red(), accent.green(), accent.blue()].iter().fold(0, |all, part| all << 8 | (part * 255.0).round() as u32);
+    let theme = (dark, websites, accent);
+    if APPLIED.replace(Some(theme)) != Some(theme) {
+        unsafe { ffi::gb_set_theme(dark, websites, accent) };
     }
 }
 

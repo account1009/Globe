@@ -14,6 +14,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/UIEvents/PhysicalKey.h>
 #include <LibWebView/PageBackingStores.h>
 #include <LibWebView/URL.h>
@@ -34,6 +35,7 @@ GbFrameCallback s_on_frame;
 ByteString s_engine_root;
 bool s_dark;
 bool s_websites_dark;
+Gfx::Color s_accent { 0x35, 0x84, 0xe4 };
 bool s_accept_dmabuf;
 Gfx::IntSize s_screen { 1920, 1080 };
 Vector<u64>& dmabuf_modifiers()
@@ -133,6 +135,19 @@ StringView cursor_name(Gfx::StandardCursor cursor)
     }
 }
 
+// The accent color as a background for selected text, which keeps its own color. As in Ladybird's interface for Qt, it
+// becomes a tint where that text would be hard to read on it.
+Gfx::Color selection_color(Web::CSS::PreferredColorScheme scheme)
+{
+    namespace SystemColor = Web::CSS::SystemColor;
+    if (scheme == Web::CSS::PreferredColorScheme::Dark) {
+        auto selection = SystemColor::canvas(scheme).blend(SystemColor::transform_selection_background_color(s_accent, scheme));
+        return SystemColor::canvas_text(scheme).contrast_ratio(selection) >= 4.5 ? s_accent : s_accent.with_alpha(115);
+    }
+    auto lightness = (max(s_accent.red(), max(s_accent.green(), s_accent.blue())) + min(s_accent.red(), min(s_accent.green(), s_accent.blue()))) / 510.0;
+    return lightness < 0.75 ? s_accent.with_alpha(77) : s_accent;
+}
+
 Core::AnonymousBuffer system_theme()
 {
     auto path = ByteString::formatted("{}/share/Lagom/themes/{}.ini", s_engine_root, s_websites_dark ? "Dark"sv : "Default"sv);
@@ -141,7 +156,16 @@ Core::AnonymousBuffer system_theme()
         warnln("GoBird: cannot load {}: {}", path, theme.error());
         return {};
     }
-    return theme.release_value();
+    // The files have selection colors that can hardly be seen on a page, as Ladybird's own interface replaces them.
+    using enum Web::CSS::PreferredColorScheme;
+    auto buffer = theme.release_value();
+    auto set = [&](Gfx::ColorRole role, Gfx::Color color) { buffer.data<Gfx::SystemTheme>()->color[to_underlying(role)] = color.value(); };
+    auto scheme = s_websites_dark ? Dark : Light;
+    set(Gfx::ColorRole::Selection, selection_color(scheme));
+    set(Gfx::ColorRole::LightSelection, selection_color(Light));
+    set(Gfx::ColorRole::DarkSelection, selection_color(Dark));
+    set(Gfx::ColorRole::InactiveSelection, Web::CSS::SystemColor::inactive_highlight(scheme));
+    return buffer;
 }
 
 Hub::UIInfo ui_info()
@@ -823,8 +847,9 @@ void gb_ui_started()
 }
 void gb_set_proxy(char const* address) { s_proxy = { address, strlen(address) }; }
 void gb_set_screen(int32_t width, int32_t height) { s_screen = { width, height }; }
-void gb_set_dark(bool interface_dark, bool websites_dark)
+void gb_set_theme(bool interface_dark, bool websites_dark, uint32_t accent)
 {
+    s_accent = Gfx::Color::from_bgrx(accent);
     s_dark = interface_dark;
     s_websites_dark = websites_dark;
     HUB_OR_RETURN();

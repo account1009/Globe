@@ -44,7 +44,7 @@ unsafe extern "C" {
     pub fn gb_ui_started();
     pub fn gb_set_proxy(address: S);
     pub fn gb_set_screen(width: i32, height: i32);
-    pub fn gb_set_dark(interface_dark: bool, websites_dark: bool);
+    pub fn gb_set_theme(interface_dark: bool, websites_dark: bool, accent: u32);
     pub fn gb_set_accept_dmabuf(accept: bool);
     pub fn gb_set_dmabuf_modifiers(modifiers: *const u64, count: usize);
     pub fn gb_update_settings(json: S) -> u64;

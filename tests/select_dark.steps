@@ -1,0 +1,7 @@
+wait 5
+drag 45 110 700 110
+wait 0.6
+shot focused
+key ctrl+l
+wait 0.6
+shot unfocused
