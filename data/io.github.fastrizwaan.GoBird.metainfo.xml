@@ -5,14 +5,61 @@
   <project_license>GPL-3.0-or-later</project_license>
   <name>GoBird</name>
   <summary>Browse the web with the Ladybird engine</summary>
+  <developer id="io.github.fastrizwaan">
+    <name>Mohammed Asif Ali Rizvan</name>
+  </developer>
+  <launchable type="desktop-id">io.github.fastrizwaan.GoBird.desktop</launchable>
   <description>
-    <p>GoBird is a web browser for GNOME. It pairs a simple interface in the style of GNOME Web with the engine of the Ladybird browser.</p>
+    <p>GoBird is a web browser for GNOME. It pairs a simple interface in the style of GNOME Web with the engine of the Ladybird browser, which is written from scratch and not based on Chrome, Firefox or Safari.</p>
+    <ul>
+      <li>Tabs with an overview, incognito windows, and tabs that reopen at the next start</li>
+      <li>Bookmarks in a sidebar, history and downloads</li>
+      <li>DNS over HTTPS from the first start, with a choice of providers</li>
+      <li>Light and dark style, for websites too</li>
+      <li>Fits narrow windows, with the bars at the bottom</li>
+    </ul>
+    <p>The engine is young. Some websites look wrong or do not work yet, so keep another browser for what matters. Extensions, passkeys and printing are not supported.</p>
     <p>GoBird is an independent project, not made or endorsed by the Ladybird Browser Initiative.</p>
   </description>
-  <launchable type="desktop-id">io.github.fastrizwaan.GoBird.desktop</launchable>
-  <developer id="io.github.fastrizwaan"><name>The GoBird contributors</name></developer>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/page.png</image>
+      <caption>A website in GoBird</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/overview.png</image>
+      <caption>The overview of all tabs</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/preferences.png</image>
+      <caption>Preferences, with DNS over HTTPS</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark.png</image>
+      <caption>The dark style</caption>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/fastrizwaan/GoBird</url>
   <url type="bugtracker">https://github.com/fastrizwaan/GoBird/issues</url>
+  <url type="vcs-browser">https://github.com/fastrizwaan/GoBird</url>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
   <content_rating type="oars-1.1"/>
-  <releases><release version="0.1.0" date="2026-12-27"/></releases>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-27">
+      <description>
+        <p>The first release of GoBird, on the engine of Ladybird 2026.52.0.</p>
+      </description>
+    </release>
+  </releases>
 </component>

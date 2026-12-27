@@ -13,6 +13,8 @@ Initiative.
 
 The engine is young. Expect pages that look wrong or do not work, and keep another browser for what matters.
 
+![A website in GoBird](screenshots/page.png)
+
 ## Install
 
 Both packages are for 64-bit Intel and AMD processors, and are on the
@@ -20,13 +22,13 @@ Both packages are for 64-bit Intel and AMD processors, and are on the
 
 **Flatpak**, which gets the GNOME 51 runtime from Flathub if you do not have it:
 
-    ./install.sh GoBird-x86_64.flatpak           # or: flatpak install --user GoBird-x86_64.flatpak
+    ./install.sh GoBird-*-x86_64.flatpak         # or: flatpak install --user ./GoBird-*-x86_64.flatpak
     flatpak run io.github.fastrizwaan.GoBird
 
 **AppImage**, for systems with glibc 2.39 or newer, such as Ubuntu 24.04 and Fedora 40:
 
-    chmod +x GoBird-x86_64.AppImage
-    ./GoBird-x86_64.AppImage
+    chmod +x GoBird-*-x86_64.AppImage
+    ./GoBird-*-x86_64.AppImage
 
 Neither updates the engine by itself. Its fixes, security fixes included, only arrive with a new version of GoBird.
 
@@ -56,8 +58,9 @@ Without `--get-engine`, it uses the `org.ladybird.Ladybird` 2026.52.0 that you h
 For work on the code, `scripts/sdk.sh 'cargo build'` makes `target/debug/gobird`. It runs directly on a system with
 GTK 4.18 and libadwaita 1.8 or newer.
 
-GitHub builds both packages for every push (`.github/workflows/packages.yml`). A tag such as `v0.1.0` also makes a draft
-release with them, to look at and publish.
+GitHub builds both packages for every push (`.github/workflows/packages.yml`). A tag such as `v0.1.0` also publishes
+a release with them, and with the tarball that [FlatPark](https://flatpark.org) installs. The files of a release are never
+replaced, since FlatPark has their checksums: a fix gets a new version.
 
 ## How it works
 

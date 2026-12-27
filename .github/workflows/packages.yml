@@ -1,4 +1,5 @@
-# Builds the AppImage and the flatpak. A tag such as v0.1.0 also makes a draft release with both.
+# Builds the AppImage and the flatpak. A tag such as v0.1.0 also publishes a release with them, and tells FlatPark.
+# Files of a release are never replaced, as FlatPark's package has their checksums: a fix gets a new version.
 name: Packages
 on:
   push:
@@ -25,15 +26,41 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: packages
           pattern: GoBird-*
           merge-multiple: true
-      - name: Make a draft release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version=${GITHUB_REF_NAME#v}
+          python3 - > notes.md <<'EOF'
+          import glob, xml.etree.ElementTree as ET
+          release = ET.parse(glob.glob("data/*.metainfo.xml")[0]).find("releases/release")
+          for part in release.find("description"):
+              lines = ["- " + " ".join(item.itertext()) for item in part] if part.tag == "ul" else [" ".join(part.itertext())]
+              print("\n".join(" ".join(line.split()) for line in lines) + "\n")
+          print("**Downloads**, all for 64-bit Intel and AMD processors:\n")
+          print("- `.AppImage`: allow it to run (`chmod +x`) and open it. Needs glibc 2.39 or newer.")
+          print("- `.flatpak`: `flatpak install --user ./GoBird-*.flatpak`")
+          print("- `.tar.xz`: the files of the flatpak, for those who package GoBird elsewhere.")
+          EOF
           cd packages
-          sha256sum GoBird-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes GoBird-* SHA256SUMS
+          for kind in AppImage flatpak; do mv "GoBird-x86_64.$kind" "GoBird-$version-x86_64.$kind"; done
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "GoBird $version" --notes-file ../notes.md
+
+  flatpark:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions: {}
+    # The release is out by now, and FlatPark also looks for new ones by itself.
+    continue-on-error: true
+    steps:
+      - uses: flatpark/publish-action@v1
+        with:
+          app-id: io.github.fastrizwaan.GoBird
+          tag: ${{ github.ref_name }}

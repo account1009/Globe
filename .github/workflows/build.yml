@@ -43,6 +43,14 @@ jobs:
           desktop-file-validate data/*.desktop
           appstreamcli validate --no-net data/*.metainfo.xml
 
+      - name: Check that the versions agree
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          newest=$(grep -o '<release version="[^"]*"' data/*.metainfo.xml | head -1 | cut -d'"' -f2)
+          echo "Cargo.toml $version, metainfo $newest"
+          [ "$version" = "$newest" ]
+          if [ "$GITHUB_REF_TYPE" = tag ]; then [ "$GITHUB_REF_NAME" = "v$version" ]; fi
+
       - name: Install the GNOME SDK
         run: |
           flatpak install --user --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
@@ -69,7 +77,7 @@ jobs:
         run: scripts/sdk.sh 'cargo test --locked'
 
       - name: Build the flatpak
-        run: packaging/flatpak/build.sh --bundle
+        run: packaging/flatpak/build.sh --bundle --tarball
 
       - name: Build the AppImage
         run: packaging/appimage/build.sh
@@ -96,3 +104,10 @@ jobs:
           name: GoBird-AppImage
           path: build/GoBird-x86_64.AppImage
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GoBird-tarball
+          path: build/gobird-*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
