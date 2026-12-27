@@ -285,16 +285,32 @@ impl PageView {
     fn update_viewport(&self) {
         let imp = self.imp();
         let view = imp.view.get();
-        if view == 0 || self.width() == 0 || self.height() == 0 {
+        let shown = self.width() > 0 && self.height() > 0;
+        let (width, height) = if shown { (self.width(), self.height()) } else { self.expected_size() };
+        if view == 0 || width <= 0 || height <= 0 {
             return;
         }
         let scale = self.scale();
         let size = |length: i32| (length as f64 * scale).round() as i32;
-        let viewport = (size(self.width()), size(self.height()), scale);
+        let viewport = (size(width), size(height), scale);
         if imp.viewport.replace(viewport) != viewport {
             unsafe { ffi::gb_view_set_viewport(view, viewport.0, viewport.1, scale) };
-            self.await_size();
+            if shown {
+                self.await_size();
+            }
         }
+    }
+
+    /// About the size that a page in a tab that was never shown will have. GTK gives it none until then, and without one
+    /// the engine would lay the page out with a width of zero, which takes much more memory and misleads its scripts.
+    fn expected_size(&self) -> (i32, i32) {
+        if let Some(tabs) = self.ancestor(adw::TabView::static_type())
+            && tabs.width() > 0
+        {
+            return (tabs.width(), tabs.height());
+        }
+        // The window is not on the screen yet either.
+        self.root().and_downcast::<gtk::Window>().map_or((0, 0), |window| window.default_size())
     }
 
     fn await_size(&self) {
