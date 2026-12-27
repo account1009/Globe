@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds GoBird as build/GoBird-x86_64.AppImage. GTK and what it needs come from the GNOME runtime.
+# Builds Globe as build/Globe-x86_64.AppImage. GTK and what it needs come from the GNOME runtime.
 set -e
 cd "$(dirname "$(realpath "$0")")/../.."
-id=io.github.fastrizwaan.GoBird app=build/AppDir tools=build/tools
+id=io.github.fastrizwaan.Globe app=build/AppDir tools=build/tools
 runtime=$(flatpak info --show-location org.gnome.Platform//51)/files
 # Downloads a file, unless it is there, and checks that it is the one we know. usage: fetch <address> <file> <sha256>
 fetch() {
@@ -17,7 +17,7 @@ chmod +x $tools/appimagetool
 
 rm -rf $app
 packaging/stage.sh $app/usr
-scripts/sdk.sh "clang -shared -O2 -fPIC -o $app/usr/lib/libgobird-compat.so packaging/appimage/compat.c"
+scripts/sdk.sh "clang -shared -O2 -fPIC -o $app/usr/lib/libglobe-compat.so packaging/appimage/compat.c"
 python3 packaging/appimage/bundle-libs.py $app/usr "$runtime/lib/x86_64-linux-gnu" build/venv/bin/patchelf
 # What GTK reads at run time: its icons, and the defaults of GNOME's settings.
 mkdir -p $app/usr/share/icons/Adwaita $app/usr/share/glib-2.0/schemas
@@ -30,5 +30,5 @@ cp data/$id.desktop $app/
 cp data/icons/hicolor/256x256/apps/$id.png $app/
 ln -s $id.png $app/.DirIcon
 ARCH=x86_64 $tools/appimagetool --appimage-extract-and-run --no-appstream --runtime-file $tools/appimage-runtime \
-  $app build/GoBird-x86_64.AppImage >/dev/null
-echo "Made build/GoBird-x86_64.AppImage"
+  $app build/Globe-x86_64.AppImage >/dev/null
+echo "Made build/Globe-x86_64.AppImage"

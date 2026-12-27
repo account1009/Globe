@@ -172,7 +172,7 @@ impl List {
 }
 
 fn row(title: &str, url: &str, icon: Option<&gdk::Texture>, time: i64) -> gtk::ListBoxRow {
-    let icon = icon.map_or_else(|| gio::ThemedIcon::new("gobird-website-symbolic").upcast::<gio::Icon>(), |icon| icon.clone().upcast());
+    let icon = icon.map_or_else(|| gio::ThemedIcon::new("globe-website-symbolic").upcast::<gio::Icon>(), |icon| icon.clone().upcast());
     let label = |text: &str, classes: &[&str]| gtk::Label::builder().label(text).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(classes.to_vec()).build();
     let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
     texts.append(&label(title, &[]));

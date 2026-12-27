@@ -78,7 +78,7 @@ fn menu_button() -> gtk::MenuButton {
     let main = menu(&[
         &[("_New Window", "app.new-window"), ("New _Incognito Window", "app.new-private-window"), ("Reopen Closed _Tab", "win.reopen-tab"), ("_Fullscreen", "win.fullscreen")],
         &[("Histo_ry", "win.history"), ("_Downloads", "win.downloads")],
-        &[("Pr_eferences", "app.preferences"), ("_Keyboard Shortcuts", "app.shortcuts"), ("_About GoBird", "app.about")],
+        &[("Pr_eferences", "app.preferences"), ("_Keyboard Shortcuts", "app.shortcuts"), ("_About Globe", "app.about")],
     ]);
     gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main Menu").menu_model(&main).build()
 }
@@ -107,7 +107,7 @@ impl Window {
         start.append(&tab_list.button);
         end.append(&downloads_buttons[0]);
         end.append(&button("view-grid-symbolic", "View Open Tabs", "win.overview"));
-        end.append(&button("gobird-library-symbolic", "Bookmarks", "win.bookmarks"));
+        end.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
         end.append(&menu_buttons[0]);
         let restore = button("view-restore-symbolic", "Exit Fullscreen", "win.fullscreen");
         restore.set_visible(false);
@@ -124,7 +124,7 @@ impl Window {
         bottom.append(&button("go-previous-symbolic", "Back", "win.back"));
         bottom.append(&button("go-next-symbolic", "Forward", "win.forward"));
         bottom.append(&adw::TabButton::builder().view(&tabs).action_name("win.overview").tooltip_text("View Open Tabs").build());
-        bottom.append(&button("gobird-library-symbolic", "Bookmarks", "win.bookmarks"));
+        bottom.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
         bottom.append(&menu_buttons[1]);
         bottom.append(&downloads_buttons[1]);
         let bottom_buttons = gtk::Revealer::builder().child(&bottom).transition_type(gtk::RevealerTransitionType::SlideUp).visible(false).reveal_child(true).build();
@@ -158,7 +158,7 @@ impl Window {
         let sidebar = adw::OverlaySplitView::builder().content(&overview).sidebar(&bookmarks.root).sidebar_position(gtk::PackType::End)
             .max_sidebar_width(360.0).collapsed(true).show_sidebar(false).build();
 
-        let window = adw::ApplicationWindow::builder().application(application).title("GoBird").content(&sidebar)
+        let window = adw::ApplicationWindow::builder().application(application).title("Globe").content(&sidebar)
             .default_width(store::number("window-width", 1100) as i32).default_height(store::number("window-height", 760) as i32)
             .width_request(360).height_request(294).build();
         if private {
@@ -624,7 +624,7 @@ impl Window {
         page.set_loading(tab.has(engine::LOADING));
         // A tab that has shrunk to its icon needs to have one.
         let icon = tab.icon.borrow().clone().map(|icon| icon.upcast::<gio::Icon>());
-        page.set_icon(Some(&icon.unwrap_or_else(|| gio::ThemedIcon::new("gobird-website-symbolic").upcast())));
+        page.set_icon(Some(&icon.unwrap_or_else(|| gio::ThemedIcon::new("globe-website-symbolic").upcast())));
         let sound = if tab.has(engine::MUTED) { Some("audio-volume-muted-symbolic") } else if tab.has(engine::PLAYS_AUDIO) { Some("audio-volume-high-symbolic") } else { None };
         page.set_indicator_icon(sound.map(gio::ThemedIcon::new).as_ref());
         page.set_indicator_activatable(sound.is_some());
@@ -648,7 +648,7 @@ impl Window {
         enable("zoom-in", has_page && zoom < 500);
         enable("zoom-out", has_page && zoom > 30);
         enable("zoom-reset", has_page && zoom != store::number("default-zoom", 100));
-        let suffix = if self.private { "GoBird (Incognito)" } else { "GoBird" };
+        let suffix = if self.private { "Globe (Incognito)" } else { "Globe" };
         self.window.set_title(Some(&format!("{} — {suffix}", tab.display_title())));
         self.location.show_page(tab);
     }

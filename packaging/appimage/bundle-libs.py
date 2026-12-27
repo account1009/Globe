@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copies the libraries that a staged GoBird needs next to it, and has them all run on systems with an older glibc.
+"""Copies the libraries that a staged Globe needs next to it, and has them all run on systems with an older glibc.
 
 usage: bundle-libs.py <staged folder> <folder of the runtime's libraries> <patchelf>
 
@@ -7,14 +7,14 @@ The runtime and the engine are built with a new glibc, but use little of what is
 - Mathematical functions that got another version in 2.43 and 2.44, since they no longer set errno. The version of 2.2.5
   is in every glibc, so the libraries are changed to ask for that.
 - free_sized and free_aligned_sized. Asked for in the same old version, which glibc does not have them in, they are taken
-  from libgobird-compat.so.
+  from libglobe-compat.so.
 Anything else that is newer than OLDEST ends this with an error.
 """
 import os, re, shutil, struct, subprocess, sys
 from pathlib import Path
 
 OLDEST = (2, 39)
-COMPAT = "libgobird-compat.so"
+COMPAT = "libglobe-compat.so"
 IN_COMPAT = {"free_sized", "free_aligned_sized"}
 OLD_MATH = set("acosf acoshf asinf atan2f atanhf cosh coshf log10f remainder sinh sinhf sqrtf".split())
 GLIBC = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "ld-linux-x86-64.so.2", "libresolv.so.2", "libutil.so.1",

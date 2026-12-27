@@ -21,7 +21,7 @@ pub fn new(private: bool) -> gtk::Widget {
     content.append(&heading);
     content.append(&sites);
     let clamp = adw::Clamp::builder().maximum_size(820).child(&content).build();
-    let empty = adw::StatusPage::builder().icon_name(crate::APP_ID).title("Welcome to GoBird")
+    let empty = adw::StatusPage::builder().icon_name(crate::APP_ID).title("Welcome to Globe")
         .description("Type an address or a search above to begin. The sites you visit most will appear here.").build();
     let stack = gtk::Stack::new();
     stack.add_named(&empty, Some("empty"));
@@ -43,7 +43,7 @@ fn tile(page: &store::Page) -> gtk::Button {
     let title = if page.title.is_empty() { &host } else { &page.title };
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let icon = store::icon(&host).and_then(|png| gdk::Texture::from_bytes(&glib::Bytes::from_owned(png)).ok());
-    let image = icon.map_or_else(|| gtk::Image::from_icon_name("gobird-website-symbolic"), |icon| gtk::Image::from_paintable(Some(&icon)));
+    let image = icon.map_or_else(|| gtk::Image::from_icon_name("globe-website-symbolic"), |icon| gtk::Image::from_paintable(Some(&icon)));
     image.set_pixel_size(32);
     image.set_halign(gtk::Align::Center);
     image.add_css_class("site-icon");

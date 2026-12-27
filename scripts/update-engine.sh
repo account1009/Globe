@@ -1,7 +1,7 @@
 #!/bin/sh
-# Moves GoBird to another release of Ladybird. Run setup-engine.sh afterwards, build, and test.
+# Moves Globe to another release of Ladybird. Run setup-engine.sh afterwards, build, and test.
 # usage: update-engine.sh                      moves to the newest release
-#        update-engine.sh --check              prints version and commit of the newest release, if GoBird has an older one
+#        update-engine.sh --check              prints version and commit of the newest release, if Globe has an older one
 #        update-engine.sh <version> <commit>   moves to this release
 set -e
 cd "$(dirname "$(realpath "$0")")/.."
@@ -17,7 +17,7 @@ else
 fi
 echo "$version $commit" | grep -qxE '[0-9]+(\.[0-9]+)+ [0-9a-f]{64}' || { echo "This is not a release: $version $commit" >&2; exit 1; }
 if [ $# != 2 ] && [ "$(printf '%s\n' "$have" "$version" | sort -V | tail -1)" = "$have" ]; then
-  echo "GoBird has the newest Ladybird, $have." >&2
+  echo "Globe has the newest Ladybird, $have." >&2
   exit 0
 fi
 [ "$1" != --check ] || { echo "$version $commit"; exit 0; }

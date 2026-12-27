@@ -219,7 +219,7 @@ pub fn show_history(window: &Window) {
     });
 }
 
-/// The downloads under way, and below them all that are over, also from before GoBird was started.
+/// The downloads under way, and below them all that are over, also from before Globe was started.
 pub fn show_downloads(window: &Window) {
     let (dialog, content, fill) = show_list(window, ListDialog {
         title: "Downloads", search: "Search downloads",

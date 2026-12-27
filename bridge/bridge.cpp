@@ -1,4 +1,4 @@
-// GoBird's side of the connection to the Ladybird Hub, behind the C interface in bridge.h.
+// Globe's side of the connection to the Ladybird Hub, behind the C interface in bridge.h.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
 #include "event_loop.h"
@@ -153,7 +153,7 @@ Core::AnonymousBuffer system_theme()
     auto path = ByteString::formatted("{}/share/Lagom/themes/{}.ini", s_engine_root, s_websites_dark ? "Dark"sv : "Default"sv);
     auto theme = Gfx::load_system_theme(path);
     if (theme.is_error()) {
-        warnln("GoBird: cannot load {}: {}", path, theme.error());
+        warnln("Globe: cannot load {}: {}", path, theme.error());
         return {};
     }
     // The files have selection colors that can hardly be seen on a page, as Ladybird's own interface replaces them.
@@ -410,7 +410,7 @@ public:
             return;
         }
         if (auto result = view->stores.install(move(ids), move(images)); result.is_error()) {
-            warnln("GoBird: cannot import frames: {}", result.error());
+            warnln("Globe: cannot import frames: {}", result.error());
             release_or_defer(page_id, front);
             return;
         }
@@ -420,7 +420,7 @@ public:
     {
         if (auto* view = find(id)) {
             if (auto result = view->stores.add(move(ids), move(images)); result.is_error())
-                warnln("GoBird: cannot import more frames: {}", result.error());
+                warnln("Globe: cannot import more frames: {}", result.error());
         }
     }
     virtual void view_retire_backing_stores(u64 id, Vector<i32> ids) override
@@ -609,7 +609,7 @@ public:
         view->menu_link = move(request.link_navigation);
         event.nums(request.widget_position.x(), request.widget_position.y(), flags).send();
     }
-    // What GoBird has no interface for is declined, so that the page is not left waiting.
+    // What Globe has no interface for is declined, so that the page is not left waiting.
     virtual void view_request_passkey_choice(u64 id, u64 answer, WebView::PasskeyChoiceKind, String, Vector<Utf16String>) override { async_view_answer_passkey_choice(id, answer, {}); }
     virtual void view_request_security_key_prompt(u64 id, u64 answer, WebView::SecurityKeyPromptKind, String, ByteBuffer) override { async_view_answer(id, answer, false); }
     virtual void view_request_pin(u64 id, u64 answer, WebView::PinPromptReason, String) override { async_view_answer_pin(id, answer, {}); }
@@ -724,7 +724,7 @@ ErrorOr<int> start(char const* profile_path)
 
     Vector<ByteString> arguments;
     arguments.append(ByteString::formatted("--profile-path={}", profile_path));
-    if (auto const* extra = getenv("GOBIRD_ENGINE_ARGS")) {
+    if (auto const* extra = getenv("GLOBE_ENGINE_ARGS")) {
         for (auto part : StringView { extra, strlen(extra) }.split_view(' '))
             arguments.append(part);
     }
@@ -750,7 +750,7 @@ ErrorOr<int> start(char const* profile_path)
         s_hub = nullptr;
         s_connection = nullptr;
         auto status = TRY(process.wait_for_termination());
-        warnln("GoBird: the engine ended with status {}", status);
+        warnln("Globe: the engine ended with status {}", status);
         return status == 0 ? 1 : -1;
     }
     auto initial = state.release_value();
@@ -817,7 +817,7 @@ int gb_init(char const* engine_root, char const* profile_path, bool dark, GbEven
     (void)Core::EventLoop::initialize_for_current_thread();
     auto result = start(profile_path);
     if (result.is_error()) {
-        warnln("GoBird: cannot start the engine: {}", result.error());
+        warnln("Globe: cannot start the engine: {}", result.error());
         return -1;
     }
     return result.value();
@@ -1169,7 +1169,7 @@ void gb_answer_files(uint64_t id, char const* const* paths, size_t count)
     for (size_t i = 0; i < count; ++i) {
         auto file = WebView::create_selected_file(str(paths[i]));
         if (file.is_error())
-            warnln("GoBird: cannot open {}: {}", paths[i], file.error());
+            warnln("Globe: cannot open {}: {}", paths[i], file.error());
         else
             files.append(file.release_value());
     }

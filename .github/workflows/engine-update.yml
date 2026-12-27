@@ -1,4 +1,4 @@
-# Looks for a new release of Ladybird every day. If GoBird builds with it and loads a page, this opens a pull request, and
+# Looks for a new release of Ladybird every day. If Globe builds with it and loads a page, this opens a pull request, and
 # otherwise an issue. Each release is tried once; "Run workflow" tries it again.
 name: Engine update
 on:
@@ -76,12 +76,12 @@ jobs:
           git commit -am "Update the engine to Ladybird $VERSION"
           git push --force origin "$branch"
           [ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ] || exit 0
-          gh pr create --head "$branch" --title "Update the engine to Ladybird $VERSION" --body "GoBird builds with Ladybird $VERSION, and loads a test page. The packages to try are at the end of [this run]($RUN).
+          gh pr create --head "$branch" --title "Update the engine to Ladybird $VERSION" --body "Globe builds with Ladybird $VERSION, and loads a test page. The packages to try are at the end of [this run]($RUN).
 
-          Before merging, please try tabs, downloads, video and dialogs. To publish it, raise the version of GoBird and push a tag."
+          Before merging, please try tabs, downloads, video and dialogs. To publish it, raise the version of Globe and push a tag."
       - name: Open an issue
         if: needs.build.result == 'failure'
         run: |
-          title="GoBird does not work with Ladybird $VERSION yet"
+          title="Globe does not work with Ladybird $VERSION yet"
           if gh issue list --limit 200 --json title --jq '.[].title' | grep -qxF "$title"; then exit 0; fi
-          gh issue create --title "$title" --body "Building or testing GoBird with this release failed, see [the log]($RUN). If it was only a download that failed, start the workflow \"Engine update\" again. Otherwise \`bridge/\` probably has to follow a change in Ladybird."
+          gh issue create --title "$title" --body "Building or testing Globe with this release failed, see [the log]($RUN). If it was only a download that failed, start the workflow \"Engine update\" again. Otherwise \`bridge/\` probably has to follow a change in Ladybird."

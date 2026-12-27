@@ -10,7 +10,7 @@ const PRECISE_MOMENTUM: i32 = 2;
 const PRECISE_ENDED: i32 = 3;
 /// How many device-independent pixels one notch of a wheel scrolls.
 const NOTCH: f64 = 120.0;
-/// How long a page gets to show a new size by itself, and then between the times that GoBird asks for it.
+/// How long a page gets to show a new size by itself, and then between the times that Globe asks for it.
 const RESIZE_WAIT: Duration = Duration::from_millis(100);
 const REPAINT_WAIT: Duration = Duration::from_millis(500);
 const BUFFER_WAIT: Duration = Duration::from_millis(30);
@@ -49,7 +49,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for PageView {
-        const NAME: &'static str = "GoBirdPageView";
+        const NAME: &'static str = "GlobePageView";
         type Type = super::PageView;
         type ParentType = gtk::Widget;
 

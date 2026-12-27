@@ -83,7 +83,7 @@ jobs:
         run: packaging/appimage/build.sh
 
       - name: Load a page in the AppImage
-        run: tests/smoke.sh build/smoke build/GoBird-x86_64.AppImage --appimage-extract-and-run
+        run: tests/smoke.sh build/smoke build/Globe-x86_64.AppImage --appimage-extract-and-run
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -95,19 +95,19 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: GoBird-flatpak
-          path: build/GoBird-x86_64.flatpak
+          name: Globe-flatpak
+          path: build/Globe-x86_64.flatpak
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
-          name: GoBird-AppImage
-          path: build/GoBird-x86_64.AppImage
+          name: Globe-AppImage
+          path: build/Globe-x86_64.AppImage
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
-          name: GoBird-tarball
-          path: build/gobird-*.tar.xz
+          name: Globe-tarball
+          path: build/globe-*.tar.xz
           if-no-files-found: error
           compression-level: 0

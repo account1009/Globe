@@ -34,7 +34,7 @@ pub fn send_to_engine() {
     }));
 }
 
-/// Turns off the engine's check for new versions of Ladybird, which say nothing about GoBird. It runs as soon as the
+/// Turns off the engine's check for new versions of Ladybird, which say nothing about Globe. It runs as soon as the
 /// engine starts, so this has to be in place before that.
 pub fn prepare_engine_profile(profile: &std::path::Path) {
     let path = profile.join("config/Settings.json");
@@ -57,7 +57,7 @@ pub fn prepare_engine_profile(profile: &std::path::Path) {
     }
     let saved = std::fs::create_dir_all(profile.join("config")).and_then(|_| std::fs::write(&path, settings.to_string()));
     if let Err(error) = saved {
-        eprintln!("GoBird: cannot prepare the engine's settings: {error}");
+        eprintln!("Globe: cannot prepare the engine's settings: {error}");
     } else if first_time {
         store::set("dns-prepared", true);
     }
@@ -89,7 +89,7 @@ fn dns_address(settings: &Value) -> Option<String> {
     Some(format!("https://{host}{port}{}", settings["path"].as_str()?))
 }
 
-/// Has GoBird's relay look names up like the engine does.
+/// Has Globe's relay look names up like the engine does.
 fn apply_dns(settings: &Value) {
     let server = dns_address(settings);
     relay::set_dns(relay::Dns {
@@ -99,7 +99,7 @@ fn apply_dns(settings: &Value) {
     });
 }
 
-/// Applies the settings that GoBird itself follows.
+/// Applies the settings that Globe itself follows.
 pub fn apply() {
     apply_dns(&engine::settings()["dnsSettings"]);
     apply_theme();
@@ -256,7 +256,7 @@ pub fn proxy() -> Option<String> {
     store::text("proxy").filter(|_| store::flag("use-proxy", false)).and_then(|text| proxy_address(&text))
 }
 
-/// What the engine connects through: the user's proxy, or else GoBird's own relay.
+/// What the engine connects through: the user's proxy, or else Globe's own relay.
 pub fn engine_proxy() -> Option<String> {
     // A proxy that the system asks for is left to the engine.
     let from_system = || std::env::vars_os().any(|(name, value)| {
@@ -267,12 +267,12 @@ pub fn engine_proxy() -> Option<String> {
             return None;
         }
         let relay = store::flag("unblock", true).then(relay::start)?;
-        relay.inspect_err(|error| eprintln!("GoBird: cannot start the relay: {error}")).ok()
+        relay.inspect_err(|error| eprintln!("Globe: cannot start the relay: {error}")).ok()
     })
 }
 
 fn ask_for_restart(dialog: &adw::PreferencesDialog) {
-    dialog.add_toast(adw::Toast::builder().title("Restart GoBird to apply this").button_label("_Restart").action_name("app.restart").timeout(0).build());
+    dialog.add_toast(adw::Toast::builder().title("Restart Globe to apply this").button_label("_Restart").action_name("app.restart").timeout(0).build());
 }
 
 fn proxy_group(dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {

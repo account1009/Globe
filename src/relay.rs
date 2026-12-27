@@ -3,7 +3,7 @@
 //!
 //! The first message of a TLS connection names the site in the clear. Some networks look for names there, and reset the
 //! connection. TLS allows a message to be spread over several records, which servers put together again, but these
-//! filters do not. The engine connects through this relay, a SOCKS server inside GoBird. Connections go through as they
+//! filters do not. The engine connects through this relay, a SOCKS server inside Globe. Connections go through as they
 //! are, and only one that is cut before the server answers is made again, with its first message in two records. The
 //! encryption is between the engine and the website as always, so certificates are checked as always too.
 use std::{
@@ -19,7 +19,7 @@ const REMEMBER: Duration = Duration::from_secs(300);
 const FIRST_ANSWER: Duration = Duration::from_secs(6);
 const LAST_ANSWER: Duration = Duration::from_secs(60);
 const HANDSHAKE: u8 = 0x16;
-const USER: &str = "gobird";
+const USER: &str = "globe";
 
 struct Relay {
     /// Keeps other programs on this computer from using the relay.
@@ -376,7 +376,7 @@ mod tests {
     fn through(proxy: &str, password: &str, to: SocketAddr) -> io::Result<TcpStream> {
         let mut stream = TcpStream::connect(proxy.rsplit('@').next().unwrap())?;
         stream.write_all(&[5, 1, 2])?;
-        stream.write_all(&[&[1, 6], USER.as_bytes(), &[password.len() as u8], password.as_bytes()].concat())?;
+        stream.write_all(&[&[1, USER.len() as u8], USER.as_bytes(), &[password.len() as u8], password.as_bytes()].concat())?;
         let mut reply = [0; 4];
         stream.read_exact(&mut reply)?;
         assert_eq!(reply[..3], [5, 2, 1]);

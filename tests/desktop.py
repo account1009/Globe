@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Drives GoBird on a private headless GNOME display, with real input and screenshots.
+"""Drives Globe on a private headless GNOME display, with real input and screenshots.
 
-usage: desktop.py <output folder> <steps file> [gobird arguments...]
+usage: desktop.py <output folder> <steps file> [globe arguments...]
 Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | shot name | size W H | sh command
 """
 import os, re, subprocess, sys, time
@@ -14,7 +14,7 @@ out, steps, args = os.path.abspath(sys.argv[1]), open(sys.argv[2]).read().splitl
 os.makedirs(out, exist_ok=True)
 W, H = map(int, os.environ.get('SCREEN', '1200x800').split('x'))
 name_of_steps = os.path.basename(sys.argv[2])
-name = f'gobird-test-{os.getpid()}'
+name = f'globe-test-{os.getpid()}'
 procs = []
 env = dict(os.environ)
 def start(cmd, log, **kw):
@@ -60,8 +60,8 @@ try:
     os.makedirs(out + '/config', exist_ok=True); os.makedirs(out + '/downloads', exist_ok=True)
     open(out + '/config/user-dirs.dirs', 'w').write(f'XDG_DOWNLOAD_DIR="{out}/downloads"\n'); env['XDG_CONFIG_HOME'] = out + '/config'
     env['XDG_DATA_HOME'] = out + ('/data' if 'unique' in name_of_steps else '/xdg')
-    if 'unique' not in name_of_steps: env.setdefault('GOBIRD_DATA_DIR', out + '/data')
-    binary = os.environ.get('GOBIRD', root + '/target/debug/gobird')
+    if 'unique' not in name_of_steps: env.setdefault('GLOBE_DATA_DIR', out + '/data')
+    binary = os.environ.get('GLOBE', root + '/target/debug/globe')
     app = start([binary, *args], 'app.log')
     def rdcall(m, sig, *a): call(RD, rd, RD + '.Session', m, sig, *a)
     def key(sym, down): rdcall('NotifyKeyboardKeysym', '(ub)', sym, down); time.sleep(.012)

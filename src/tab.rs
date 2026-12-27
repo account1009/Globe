@@ -236,7 +236,7 @@ impl Tab {
             Kind::DatePicker => dialogs::pick_date(self, event),
             Kind::Select => dialogs::select(self, event),
             Kind::ContextMenu => dialogs::context_menu(self, event),
-            _ => eprintln!("GoBird: unexpected {:?} for view {view}", event.kind),
+            _ => eprintln!("Globe: unexpected {:?} for view {view}", event.kind),
         }
     }
 }

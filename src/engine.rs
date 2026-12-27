@@ -189,7 +189,7 @@ fn dmabuf_texture(raw: &GbFrame, lease: Lease) -> Option<gdk::Texture> {
     match unsafe { builder.build_with_release_func(done) } {
         Ok(texture) => Some(texture),
         Err(error) => {
-            eprintln!("GoBird: GTK cannot show frames from GPU memory ({error}), so they are copied instead");
+            eprintln!("Globe: GTK cannot show frames from GPU memory ({error}), so they are copied instead");
             set_uses_dmabuf(false);
             None
         }
@@ -214,7 +214,7 @@ pub fn set_uses_dmabuf(uses: bool) {
 
 /// Finds what kinds of GPU memory GTK can show, before the engine starts.
 pub fn negotiate_dmabuf(display: &gdk::Display) {
-    if std::env::var_os("GOBIRD_NO_DMABUF").is_some() {
+    if std::env::var_os("GLOBE_NO_DMABUF").is_some() {
         return;
     }
     const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");

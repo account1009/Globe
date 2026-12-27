@@ -1,13 +1,13 @@
 # Run scripts/setup-engine.sh first: it gets the engine, its source and the generated headers that this uses.
 # Then packaging/flatpak/build.sh, or flatpak-builder with this file.
-id: io.github.fastrizwaan.GoBird
+id: io.github.fastrizwaan.Globe
 runtime: org.gnome.Platform
 runtime-version: "51"
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.llvm22
   - org.freedesktop.Sdk.Extension.rust-stable
-command: gobird
+command: globe
 
 finish-args:
   - --share=network
@@ -17,6 +17,8 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   - --filesystem=xdg-download:create
+  # To take over what the user had before Globe got its name.
+  - --filesystem=~/.var/app/io.github.fastrizwaan.GoBird/data/gobird:ro
 
 build-options:
   append-path: /usr/lib/sdk/llvm22/bin:/usr/lib/sdk/rust-stable/bin
@@ -24,7 +26,7 @@ build-options:
   no-debuginfo: true
 
 modules:
-  - name: gobird
+  - name: globe
     buildsystem: simple
     build-options:
       build-args:

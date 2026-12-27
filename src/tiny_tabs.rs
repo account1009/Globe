@@ -21,7 +21,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for Layout {
-        const NAME: &'static str = "GoBirdTabLayout";
+        const NAME: &'static str = "GlobeTabLayout";
         type Type = super::Layout;
         type ParentType = gtk::LayoutManager;
     }

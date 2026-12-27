@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! GoBird: a GNOME web browser on the Ladybird engine.
+//! Globe: a GNOME web browser on the Ladybird engine.
 mod app;
 mod dialogs;
 mod downloads;
@@ -19,7 +19,7 @@ mod tab_list;
 mod tiny_tabs;
 mod window;
 
-pub const APP_ID: &str = "io.github.fastrizwaan.GoBird";
+pub const APP_ID: &str = "io.github.fastrizwaan.Globe";
 
 fn main() -> gtk::glib::ExitCode {
     app::run()

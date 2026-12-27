@@ -36,7 +36,7 @@ pub struct Inner {
     typed: RefCell<String>,
     private: bool,
     editing: Cell<bool>,
-    /// The entry is being changed by GoBird rather than by the user.
+    /// The entry is being changed by Globe rather than by the user.
     updating: Cell<bool>,
     pulse: RefCell<Option<glib::SourceId>>,
     /// Runs with the address, and whether it is for a new tab.
@@ -381,7 +381,7 @@ impl Location {
             self.add(icon, &tab.display_title(), &format!("Switch to Tab — {address}"), address.clone(), Target::Tab(tab));
         }
         for page in store::suggest(text, 7) {
-            let icon = if store::is_bookmarked(&page.url) { "starred-symbolic" } else { "gobird-website-symbolic" };
+            let icon = if store::is_bookmarked(&page.url) { "starred-symbolic" } else { "globe-website-symbolic" };
             let address = engine::url_for_display(&page.url);
             let title = if page.title.is_empty() { &address } else { &page.title };
             self.add(gtk::Image::from_icon_name(icon), title, &address, address.clone(), Target::Url(page.url.clone()));

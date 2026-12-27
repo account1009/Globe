@@ -1,4 +1,4 @@
-/* The C interface between GoBird's Rust frontend and the Ladybird engine.
+/* The C interface between Globe's Rust frontend and the Ladybird engine.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Everything here must be called on the GLib main thread. Strings are UTF-8, and those in an event are only valid

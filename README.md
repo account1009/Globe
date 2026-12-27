@@ -1,14 +1,17 @@
-<p align="center"><img src="data/icons/hicolor/256x256/apps/io.github.fastrizwaan.GoBird.png" width="160" alt=""></p>
+<p align="center"><img src="data/icons/hicolor/256x256/apps/io.github.fastrizwaan.Globe.png" width="160" alt=""></p>
 
-# GoBird
+# Globe
 
 A web browser for GNOME, on the engine of [Ladybird](https://ladybird.org).
 
 - **The engine is Ladybird's own**, as that project builds it, and unchanged in how it works.
-- **The interface is GoBird's own.** It is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its
+- **The interface is Globe's own.** It is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its
   layout follows GNOME Web 51, but it contains none of GNOME Web's code.
 
-GoBird is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.
+Globe was called GoBird before version 0.3.0. When it starts for the first time, it takes over your bookmarks, history,
+tabs and settings from GoBird.
+
+Globe is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.
 
 ## Features
 
@@ -16,7 +19,7 @@ GoBird is an independent project, not made or endorsed by the Ladybird Browser I
 - **A preview of the page** when you point at a tab
 - **A list of all tabs** with a search, and the tabs you closed last (Ctrl+Shift+A). There is also an overview with
   pictures of the pages
-- **Dark websites**: in the dark style, GoBird also darkens websites that only have a light one. Preferences can turn it off
+- **Dark websites**: in the dark style, Globe also darkens websites that only have a light one. Preferences can turn it off
 - A start page with the websites that you visit most
 - Incognito windows, bookmarks in a sidebar, history, and session restore
 - Downloads, with a list of the finished ones that stays after a restart
@@ -43,35 +46,35 @@ The engine is young. Expect pages that look wrong or do not work, and keep anoth
 
 | A website | The websites visited most |
 | --- | --- |
-| ![A website in GoBird](screenshots/page.png) | ![The start page](screenshots/new-tab.png) |
+| ![A website in Globe](screenshots/page.png) | ![The start page](screenshots/new-tab.png) |
 | **The overview of all tabs** | **Preferences** |
 | ![The overview of all tabs](screenshots/overview.png) | ![Preferences](screenshots/preferences.png) |
 
 ## Install
 
 Both packages are for 64-bit Intel and AMD processors, and are on the
-[releases page](https://github.com/fastrizwaan/GoBird/releases).
+[releases page](https://github.com/fastrizwaan/Globe/releases).
 
 **Flatpak**, which gets the GNOME 51 runtime from Flathub if you do not have it:
 
-    ./install.sh GoBird-*-x86_64.flatpak         # or: flatpak install --user ./GoBird-*-x86_64.flatpak
-    flatpak run io.github.fastrizwaan.GoBird
+    ./install.sh Globe-*-x86_64.flatpak         # or: flatpak install --user ./Globe-*-x86_64.flatpak
+    flatpak run io.github.fastrizwaan.Globe
 
 **AppImage**, for systems with glibc 2.39 or newer, such as Ubuntu 24.04 and Fedora 40:
 
-    chmod +x GoBird-*-x86_64.AppImage
-    ./GoBird-*-x86_64.AppImage
+    chmod +x Globe-*-x86_64.AppImage
+    ./Globe-*-x86_64.AppImage
 
-Neither updates the engine by itself. Its fixes, security fixes included, only arrive with a new version of GoBird.
+Neither updates the engine by itself. Its fixes, security fixes included, only arrive with a new version of Globe.
 
 ## Benchmarks
 
-GoBird next to other browsers, on a laptop with an Intel Core i5-1035G4 and 8 GB of memory. Lower is better. CPU is
+Globe next to other browsers, on a laptop with an Intel Core i5-1035G4 and 8 GB of memory. Lower is better. CPU is
 in percent of one core.
 
 | One long article | Memory | CPU, idle | CPU, scrolling |
 | --- | --- | --- | --- |
-| **GoBird** | 307 MB | 0.02% | 29% |
+| **Globe** | 307 MB | 0.02% | 29% |
 | Ladybird 2026.52.0 | 320 MB | 0.03% | 27% |
 | GNOME Web 51.3 | 275 MB | 0.03% | 47% |
 | Chrome 159 | 559 MB | 0.04% | 34% |
@@ -79,26 +82,26 @@ in percent of one core.
 
 | | Memory, 10 tabs | Memory, 720p video | CPU, 720p video | Dropped frames |
 | --- | --- | --- | --- | --- |
-| **GoBird** | 708 MB | 308 MB | 41% | 0 |
+| **Globe** | 708 MB | 308 MB | 41% | 0 |
 | Ladybird 2026.52.0 | 784 MB | 341 MB | 47% | 0 |
 | GNOME Web 51.3 | 687 MB | – | – | – |
 | Chrome 159 | 668 MB | 555 MB | 18% | 7–11% |
 | Firefox 162 | 923 MB | 749 MB | 31% | about 1% |
 
-GoBird needs little memory for a few pages, and next to no CPU when nothing happens. With many tabs, Chrome and GNOME Web
+Globe needs little memory for a few pages, and next to no CPU when nothing happens. With many tabs, Chrome and GNOME Web
 need less memory, and Chrome and Firefox play video with less CPU.
 
 These are averages of two to four runs on 27 December 2026, on Fedora 45. The pages were made for the test and came from
 the same computer, so real websites will give other numbers. Each browser ran alone on an invisible 1280×800 display, with
-a profile that had been used once. GoBird was version 0.2.1, except for the 10 tabs: those are with the change of 0.2.2
+a profile that had been used once. Globe was version 0.2.1, then called GoBird, except for the 10 tabs: those are with the change of 0.2.2
 that makes them take less memory, and with a new profile. Memory is that of all processes of a browser (PSS), and may not include all memory of
 the GPU. Idle is the median after the browser had settled, which took Firefox about a minute. Chrome ran without the
 updates of its components. GNOME Web did not play the video in this setup.
 
 ## Build
 
-To build GoBird and install it as a flatpak in one go, run `./install.sh`. The first time, it downloads a few gigabytes
-for the SDK and the engine. After a `git pull`, run it again to update. `./install.sh --uninstall` removes GoBird, and
+To build Globe and install it as a flatpak in one go, run `./install.sh`. The first time, it downloads a few gigabytes
+for the SDK and the engine. After a `git pull`, run it again to update. `./install.sh --uninstall` removes Globe, and
 keeps your bookmarks, history and settings.
 
 The single steps:
@@ -110,15 +113,15 @@ This needs flatpak, flatpak-builder, Python and git. The compilers come from the
 
     scripts/setup-engine.sh --get-engine         # once: gets the engine and its source, generates headers
     packaging/flatpak/build.sh --install         # builds the flatpak and installs it for you
-    packaging/flatpak/build.sh --bundle          # makes build/GoBird-x86_64.flatpak
-    packaging/appimage/build.sh                  # makes build/GoBird-x86_64.AppImage
+    packaging/flatpak/build.sh --bundle          # makes build/Globe-x86_64.flatpak
+    packaging/appimage/build.sh                  # makes build/Globe-x86_64.AppImage
 
-The flatpak is described in `packaging/flatpak/io.github.fastrizwaan.GoBird.yml`, which `flatpak-builder` can also be used
+The flatpak is described in `packaging/flatpak/io.github.fastrizwaan.Globe.yml`, which `flatpak-builder` can also be used
 with directly, once `scripts/setup-engine.sh` has run.
 
 Without `--get-engine`, it uses the `org.ladybird.Ladybird` 2026.52.0 that you have installed.
 
-For work on the code, `scripts/sdk.sh 'cargo build'` makes `target/debug/gobird`. It runs directly on a system with
+For work on the code, `scripts/sdk.sh 'cargo build'` makes `target/debug/globe`. It runs directly on a system with
 GTK 4.18 and libadwaita 1.8 or newer.
 
 GitHub builds both packages for every push (`.github/workflows/packages.yml`). A tag such as `v0.1.0` also publishes
@@ -128,17 +131,17 @@ replaced, since FlatPark has their checksums: a fix gets a new version.
 ## How it works
 
 Ladybird runs as a set of processes: a hub, and others for pages, the network and graphics. Its Qt interface is one more
-process that talks to the hub. GoBird takes the place of that interface:
+process that talks to the hub. Globe takes the place of that interface:
 
     src/ (Rust, GTK) -> bridge/ (C++, a small C interface) -> ladybird-hub and the rest of the engine
 
 The engine is not compiled here. It is taken as it is from the Ladybird flatpak, and the bridge is compiled against the
-matching source. That makes GoBird quick to build, but ties it to **Ladybird 2026.52.0**. A newer engine needs a new
+matching source. That makes Globe quick to build, but ties it to **Ladybird 2026.52.0**. A newer engine needs a new
 version and commit in `scripts/setup-engine.sh`, and a bridge that fits its messages.
 
 ### New versions of Ladybird
 
-GitHub looks for one every day (`.github/workflows/engine-update.yml`). It builds GoBird with it and loads a test page in
+GitHub looks for one every day (`.github/workflows/engine-update.yml`). It builds Globe with it and loads a test page in
 the result. If that works, it opens a pull request, and otherwise an issue. After merging, raise the version in
 `Cargo.toml` and the metainfo, and push a tag to publish it. For this to work, *Settings → Actions → General* of the
 repository has to allow GitHub Actions to create pull requests.
@@ -165,18 +168,18 @@ fallback to unencrypted DNS: if the provider cannot be reached, pages do not loa
 the provider itself, and names in local domains such as `.lan`.
 
 Connection Recovery keeps websites loading on networks that cut a connection when they read the name of the website in
-it. GoBird then reconnects with the name sent in two parts, which TLS allows (`src/relay.rs`). The encryption and the
-checks of certificates stay the same. The engine makes its connections through a relay inside GoBird for this, so it does
+it. Globe then reconnects with the name sent in two parts, which TLS allows (`src/relay.rs`). The encryption and the
+checks of certificates stay the same. The engine makes its connections through a relay inside Globe for this, so it does
 not use HTTP/3. It is on by default, and Preferences can turn it off. A proxy set there is used instead of the relay.
 
 ### Settings for development
 
 | Variable | Effect |
 | --- | --- |
-| `GOBIRD_DATA_DIR` | Uses another profile, next to a GoBird that is running |
-| `GOBIRD_ENGINE` | Uses the engine in another folder |
-| `GOBIRD_NO_DMABUF` | Copies frames instead of sharing GPU memory |
-| `GOBIRD_DEBUG` | Prints what the engine reports |
+| `GLOBE_DATA_DIR` | Uses another profile, next to a Globe that is running |
+| `GLOBE_ENGINE` | Uses the engine in another folder |
+| `GLOBE_NO_DMABUF` | Copies frames instead of sharing GPU memory |
+| `GLOBE_DEBUG` | Prints what the engine reports |
 
 ## Tests
 
@@ -184,9 +187,9 @@ not use HTTP/3. It is on by default, and Preferences can turn it off. A proxy se
 
 `tests/run.sh <output folder> tests/*.steps` drives the real program on private, invisible displays, and saves
 screenshots. It needs mutter, PipeWire and GStreamer, and about four scenarios at a time is what a computer can take. Set
-`GOBIRD` to test another build, such as the AppImage.
+`GLOBE` to test another build, such as the AppImage.
 
-`tests/smoke.sh <output folder> build/GoBird-x86_64.AppImage` only checks that a page gets drawn, which works without a
+`tests/smoke.sh <output folder> build/Globe-x86_64.AppImage` only checks that a page gets drawn, which works without a
 graphics card. GitHub uses this one.
 
 ## Not there yet
@@ -196,8 +199,8 @@ Requests of pages for these are declined.
 
 ## Licence
 
-GoBird is free software under the [GNU General Public License](LICENSE), version 3 or later.
+Globe is free software under the [GNU General Public License](LICENSE), version 3 or later.
 
-Ladybird, which GoBird is compiled against and comes with, is under the
+Ladybird, which Globe is compiled against and comes with, is under the
 [BSD 2-Clause licence](LICENSES/Ladybird-BSD-2-Clause.txt). The licences of the other libraries are in `share/licenses` of
 the packages.

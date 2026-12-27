@@ -273,8 +273,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "gobird"
-version = "0.2.2"
+name = "globe"
+version = "0.3.0"
 dependencies = [
  "gtk4",
  "libadwaita",

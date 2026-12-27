@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What GoBird remembers: settings, bookmarks, history and the last session. The engine keeps cookies, site data,
+//! What Globe remembers: settings, bookmarks, history and the last session. The engine keeps cookies, site data,
 //! permissions and zoom levels in its own profile.
 use gtk::glib;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -51,7 +51,7 @@ struct Store {
 thread_local!(static STORE: RefCell<Option<Store>> = const { RefCell::new(None) });
 
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("GOBIRD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| glib::user_data_dir().join("gobird"))
+    std::env::var_os("GLOBE_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| glib::user_data_dir().join("globe"))
 }
 
 fn read(name: &str) -> Option<Value> {
@@ -64,7 +64,7 @@ fn write(name: &str, value: &Value) {
     let temporary = path.with_extension("tmp");
     let text = serde_json::to_vec_pretty(value).unwrap();
     if let Err(error) = fs::write(&temporary, text).and_then(|_| fs::rename(&temporary, &path)) {
-        eprintln!("GoBird: cannot save {}: {error}", path.display());
+        eprintln!("Globe: cannot save {}: {error}", path.display());
     }
 }
 
@@ -82,15 +82,53 @@ fn open_history(path: &Path) -> rusqlite::Result<Connection> {
     Ok(database)
 }
 
+/// Copies what the user had in GoBird, as Globe was called before 0.3.0. GoBird keeps its own.
+fn take_over_gobird(directory: &Path) {
+    let old = [
+        glib::user_data_dir().join("gobird"),
+        glib::home_dir().join(".var/app/io.github.fastrizwaan.GoBird/data/gobird"),
+    ];
+    let Some(old) = old.iter().find(|old| old.join("settings.json").exists() || old.join("history.sqlite").exists()) else { return };
+    // Only a complete copy gets the final name.
+    let temporary = directory.with_extension("new");
+    let _ = fs::remove_dir_all(&temporary);
+    if let Err(error) = copy_profile(old, &temporary).and_then(|_| fs::rename(&temporary, directory)) {
+        eprintln!("Globe: cannot take over the data of GoBird: {error}");
+        let _ = fs::remove_dir_all(&temporary);
+    }
+}
+
+fn copy_profile(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (name, kind) = (entry.file_name(), entry.file_type()?);
+        if kind.is_dir() {
+            // The engine makes these again.
+            if from.ends_with("engine") && (name == "cache" || name == "runtime") {
+                continue;
+            }
+            copy_profile(&entry.path(), &to.join(name))?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), to.join(name))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn open() {
     use std::os::unix::fs::PermissionsExt;
     let directory = data_dir();
+    if !directory.exists() && std::env::var_os("GLOBE_DATA_DIR").is_none() {
+        take_over_gobird(&directory);
+    }
     if let Err(error) = fs::create_dir_all(&directory) {
-        eprintln!("GoBird: cannot create {}: {error}", directory.display());
+        eprintln!("Globe: cannot create {}: {error}", directory.display());
     }
     let _ = fs::set_permissions(&directory, fs::Permissions::from_mode(0o700));
     let history = open_history(&directory.join("history.sqlite")).unwrap_or_else(|error| {
-        eprintln!("GoBird: cannot open the history ({error}), so it only lasts until GoBird is closed");
+        eprintln!("Globe: cannot open the history ({error}), so it only lasts until Globe is closed");
         open_history(Path::new(":memory:")).expect("SQLite works in memory")
     });
     let bookmarks = read("bookmarks.json")
@@ -170,7 +208,7 @@ fn save_bookmarks() {
 }
 
 fn log<T>(result: rusqlite::Result<T>) -> Option<T> {
-    result.inspect_err(|error| eprintln!("GoBird: history: {error}")).ok()
+    result.inspect_err(|error| eprintln!("Globe: history: {error}")).ok()
 }
 
 pub fn visit(url: &str, title: &str) {
@@ -332,4 +370,26 @@ pub fn last_session() -> Vec<(Vec<Page>, u32)> {
         let tabs: Vec<_> = window["tabs"].as_array()?.iter().filter_map(page_from_json).collect();
         (!tabs.is_empty()).then(|| (tabs, window["selected"].as_u64().unwrap_or(0) as u32))
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_a_profile_without_its_cache() {
+        let root = std::env::temp_dir().join(format!("globe-test-{}", std::process::id()));
+        let (from, to) = (root.join("gobird"), root.join("globe"));
+        for directory in ["engine/cache", "engine/runtime", "engine/data"] {
+            fs::create_dir_all(from.join(directory)).unwrap();
+            fs::write(from.join(directory).join("file"), directory).unwrap();
+        }
+        fs::write(from.join("settings.json"), "{}").unwrap();
+        copy_profile(&from, &to).unwrap();
+        assert_eq!(fs::read_to_string(to.join("settings.json")).unwrap(), "{}");
+        assert_eq!(fs::read_to_string(to.join("engine/data/file")).unwrap(), "engine/data");
+        assert!(!to.join("engine/cache").exists() && !to.join("engine/runtime").exists());
+        assert!(from.join("settings.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

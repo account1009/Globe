@@ -28,7 +28,7 @@ thread_local! {
     static RESTART: Cell<bool> = const { Cell::new(false) };
     static CLIPBOARD_ITEM: RefCell<Vec<gdk::ContentProvider>> = const { RefCell::new(Vec::new()) };
     /// Prints what the engine reports.
-    static DEBUG: bool = std::env::var_os("GOBIRD_DEBUG").is_some();
+    static DEBUG: bool = std::env::var_os("GLOBE_DEBUG").is_some();
     static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -36,24 +36,24 @@ pub fn application() -> adw::Application {
     gio::Application::default().and_downcast().expect("the application runs")
 }
 
-/// The folder of the package that GoBird runs from, or none if it runs from its source.
+/// The folder of the package that Globe runs from, or none if it runs from its source.
 fn installed_root() -> Option<PathBuf> {
     let root = std::env::current_exe().ok()?.parent()?.parent()?.to_owned();
     root.join("libexec/ladybird-hub").exists().then_some(root)
 }
 
 fn engine_root() -> PathBuf {
-    if let Some(root) = std::env::var_os("GOBIRD_ENGINE") {
+    if let Some(root) = std::env::var_os("GLOBE_ENGINE") {
         return root.into();
     }
     installed_root().unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/engine").into())
 }
 
 pub fn run() -> glib::ExitCode {
-    glib::set_application_name("GoBird");
+    glib::set_application_name("Globe");
     glib::set_prgname(Some(APP_ID));
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
-    if std::env::var_os("GOBIRD_DATA_DIR").is_some() {
+    if std::env::var_os("GLOBE_DATA_DIR").is_some() {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
@@ -63,7 +63,7 @@ pub fn run() -> glib::ExitCode {
     app.connect_handle_local_options(|app, options| {
         for (name, action) in [("new-window", "new-window"), ("private-window", "new-private-window")] {
             if options.contains(name) {
-                // This reaches the GoBird that is running already, if there is one.
+                // This reaches the Globe that is running already, if there is one.
                 if app.register(gio::Cancellable::NONE).is_err() {
                     return std::ops::ControlFlow::Break(glib::ExitCode::FAILURE);
                 }
@@ -103,7 +103,7 @@ pub fn run() -> glib::ExitCode {
     let code = app.run();
     if RESTART.get() && let Ok(exe) = std::env::current_exe() {
         use std::os::unix::process::CommandExt;
-        eprintln!("GoBird: cannot restart: {}", std::process::Command::new(exe).exec());
+        eprintln!("Globe: cannot restart: {}", std::process::Command::new(exe).exec());
     }
     code
 }
@@ -125,7 +125,7 @@ fn add_style() {
     css.load_from_string(include_str!("../data/style.css"));
     gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     let icons = installed_root().map(|root| root.join("share/icons")).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons").into());
-    // First, as another GoBird on the system may have older icons.
+    // First, as another Globe on the system may have older icons.
     let theme = gtk::IconTheme::for_display(&display);
     let paths: Vec<PathBuf> = std::iter::once(icons).chain(theme.search_path()).collect();
     theme.set_search_path(&paths.iter().map(PathBuf::as_path).collect::<Vec<_>>());
@@ -148,8 +148,8 @@ fn start_engine() {
     }
     let result = engine::start(&engine_root(), &profile, style.is_dark(), handle);
     if result != 0 {
-        let reason = if result == 1 { "Another GoBird is using the same profile." } else { "The Ladybird engine did not start." };
-        fail("GoBird Cannot Start", reason);
+        let reason = if result == 1 { "Another Globe is using the same profile." } else { "The Ladybird engine did not start." };
+        fail("Globe Cannot Start", reason);
         return;
     }
     STARTED.set(true);
@@ -161,11 +161,11 @@ fn start_engine() {
     preferences::apply();
 }
 
-/// Shows why GoBird cannot go on. Nothing but this is on the screen.
+/// Shows why Globe cannot go on. Nothing but this is on the screen.
 fn fail(heading: &str, body: &str) {
-    eprintln!("GoBird: {body}");
+    eprintln!("Globe: {body}");
     let app = application();
-    let window = adw::ApplicationWindow::builder().application(&app).title("GoBird").default_width(480).default_height(360).build();
+    let window = adw::ApplicationWindow::builder().application(&app).title("Globe").default_width(480).default_height(360).build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&adw::StatusPage::builder().icon_name("dialog-error-symbolic").title(heading).description(body).build()));
@@ -199,11 +199,11 @@ fn add_actions(app: &adw::Application) {
 }
 
 fn about(window: &Window) {
-    let about = adw::AboutDialog::builder().application_name("GoBird").application_icon(APP_ID)
-        .version(env!("CARGO_PKG_VERSION")).developer_name("The GoBird contributors")
-        .comments("A GNOME web browser on the Ladybird engine.\n\nGoBird is an independent project, not made or endorsed by the Ladybird Browser Initiative.")
+    let about = adw::AboutDialog::builder().application_name("Globe").application_icon(APP_ID)
+        .version(env!("CARGO_PKG_VERSION")).developer_name("The Globe contributors")
+        .comments("A GNOME web browser on the Ladybird engine.\n\nGlobe is an independent project, not made or endorsed by the Ladybird Browser Initiative.")
         .license_type(gtk::License::Gpl30)
-        .website("https://github.com/fastrizwaan/GoBird").issue_url("https://github.com/fastrizwaan/GoBird/issues").build();
+        .website("https://github.com/fastrizwaan/Globe").issue_url("https://github.com/fastrizwaan/Globe/issues").build();
     about.add_legal_section("Ladybird", Some("© 2018–2026 the Ladybird and SerenityOS developers"), gtk::License::Bsd, None);
     about.present(Some(&window.window));
 }
@@ -408,7 +408,7 @@ fn handle(event: Event) {
         }
         Kind::NotificationClose => return application().withdraw_notification(&format!("page-{}", event.id)),
         Kind::Error => {
-            eprintln!("GoBird: {}", event.text());
+            eprintln!("Globe: {}", event.text());
             if let Some(window) = active_window() {
                 toast(&window.window, event.text());
             }
@@ -470,7 +470,7 @@ fn engine_stopped() {
         return;
     }
     let Some(window) = active_window() else { return application().quit() };
-    let dialog = adw::AlertDialog::new(Some("The Browser Engine Stopped"), Some("GoBird has to restart. Your tabs will open again."));
+    let dialog = adw::AlertDialog::new(Some("The Browser Engine Stopped"), Some("Globe has to restart. Your tabs will open again."));
     dialog.add_responses(&[("quit", "_Quit"), ("restart", "_Restart")]);
     dialog.set_response_appearance("restart", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("restart"));

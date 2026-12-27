@@ -30,7 +30,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: packages
-          pattern: GoBird-*
+          pattern: Globe-*
           merge-multiple: true
       - name: Publish the release
         env:
@@ -45,13 +45,13 @@ jobs:
               print("\n".join(" ".join(line.split()) for line in lines) + "\n")
           print("**Downloads**, all for 64-bit Intel and AMD processors:\n")
           print("- `.AppImage`: allow it to run (`chmod +x`) and open it. Needs glibc 2.39 or newer.")
-          print("- `.flatpak`: `flatpak install --user ./GoBird-*.flatpak`")
-          print("- `.tar.xz`: the files of the flatpak, for those who package GoBird elsewhere.")
+          print("- `.flatpak`: `flatpak install --user ./Globe-*.flatpak`")
+          print("- `.tar.xz`: the files of the flatpak, for those who package Globe elsewhere.")
           EOF
           cd packages
-          for kind in AppImage flatpak; do mv "GoBird-x86_64.$kind" "GoBird-$version-x86_64.$kind"; done
+          for kind in AppImage flatpak; do mv "Globe-x86_64.$kind" "Globe-$version-x86_64.$kind"; done
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "GoBird $version" --notes-file ../notes.md
+          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "Globe $version" --notes-file ../notes.md
 
   flatpark:
     needs: release
@@ -62,5 +62,5 @@ jobs:
     steps:
       - uses: flatpark/publish-action@v1
         with:
-          app-id: io.github.fastrizwaan.GoBird
+          app-id: io.github.fastrizwaan.Globe
           tag: ${{ github.ref_name }}

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds GoBird, and puts it with its engine into a folder, which both packages are made of. usage: stage.sh <folder>
+# Builds Globe, and puts it with its engine into a folder, which both packages are made of. usage: stage.sh <folder>
 set -e
 cd "$(dirname "$(realpath "$0")")/.."
-id=io.github.fastrizwaan.GoBird to=$1
+id=io.github.fastrizwaan.Globe to=$1
 [ -n "$to" ] || { echo "usage: stage.sh <folder>" >&2; exit 1; }
 [ -d engine/libexec ] && [ -d build/gen ] || { echo "Run scripts/setup-engine.sh first." >&2; exit 1; }
 # The build of the flatpak runs in the SDK already.
@@ -16,9 +16,9 @@ for lib in engine/lib/*; do
   case ${lib##*/} in libQt6*|libedit*|libicutest*|*.prl|*.a|*.la|debug|cmake|pkgconfig) continue;; esac
   cp -a "$lib" "$to/lib/"
 done
-cp target/release/gobird "$to/bin/"
+cp target/release/globe "$to/bin/"
 # Packages have the engine in lib/, so they do not need the path to it in the source tree.
-python3 - "$to/bin/gobird" <<'EOF'
+python3 - "$to/bin/globe" <<'EOF'
 import sys
 path, extra = sys.argv[1], b":$ORIGIN/../../engine/lib"
 data = open(path, "rb").read()

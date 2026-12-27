@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.fastrizwaan.GoBird</id>
+  <id>io.github.fastrizwaan.Globe</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>GoBird</name>
+  <name>Globe</name>
   <summary>Browse the web with the Ladybird engine</summary>
   <developer id="io.github.fastrizwaan">
     <name translate="no">Mohammed Asif Ali Rizvan</name>
   </developer>
-  <launchable type="desktop-id">io.github.fastrizwaan.GoBird.desktop</launchable>
+  <replaces>
+    <id>io.github.fastrizwaan.GoBird</id>
+  </replaces>
+  <launchable type="desktop-id">io.github.fastrizwaan.Globe.desktop</launchable>
   <description>
-    <p>GoBird is a web browser for GNOME. It shows websites with the engine of the Ladybird browser, which is not based on Chrome, Firefox or Safari.</p>
-    <p>The engine is Ladybird's own, unchanged in how it works. The interface is GoBird's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its layout follows GNOME Web 51, but it contains none of GNOME Web's code.</p>
+    <p>Globe is a web browser for GNOME. It shows websites with the engine of the Ladybird browser, which is not based on Chrome, Firefox or Safari.</p>
+    <p>The engine is Ladybird's own, unchanged in how it works. The interface is Globe's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its layout follows GNOME Web 51, but it contains none of GNOME Web's code.</p>
     <ul>
       <li>Tabs that shrink down to their icon, so that many fit, with a preview of the page when you point at one</li>
       <li>A list of open and recently closed tabs with a search, and an overview with pictures of the pages</li>
@@ -19,46 +22,46 @@
       <li>A start page with the websites that you visit most</li>
       <li>Bookmarks in a sidebar, history, and a list of downloads that is kept</li>
       <li>DNS over HTTPS from the first start, through Cloudflare or a provider that you choose</li>
-      <li>Connection recovery: if the network cuts off a website, GoBird reconnects with the website's name sent in two parts. This is on by default, and can be turned off in Preferences</li>
+      <li>Connection recovery: if the network cuts off a website, Globe reconnects with the website's name sent in two parts. This is on by default, and can be turned off in Preferences</li>
       <li>Light and dark style, for websites too. Those that only have a light style can be darkened</li>
       <li>Fits narrow windows, with the bars at the bottom</li>
     </ul>
     <p>The engine is young. Some websites look wrong or do not work yet, so keep another browser for what matters. Extensions, passkeys and printing are not supported.</p>
-    <p>GoBird is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.</p>
+    <p>Globe is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.</p>
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark.png</image>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark.png</image>
       <caption>36 open tabs, with the preview of one</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark-new-tab.png</image>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark-new-tab.png</image>
       <caption>The websites visited most, in the dark style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark-tab-list.png</image>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark-tab-list.png</image>
       <caption>The list of tabs, with a search</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/tabs.png</image>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/tabs.png</image>
       <caption>36 open tabs in the light style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/page.png</image>
-      <caption>A website in GoBird</caption>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/page.png</image>
+      <caption>A website in Globe</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/overview.png</image>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/overview.png</image>
       <caption>The overview of all tabs</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/preferences.png</image>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/preferences.png</image>
       <caption>Preferences</caption>
     </screenshot>
   </screenshots>
-  <url type="homepage">https://github.com/fastrizwaan/GoBird</url>
-  <url type="bugtracker">https://github.com/fastrizwaan/GoBird/issues</url>
-  <url type="vcs-browser">https://github.com/fastrizwaan/GoBird</url>
+  <url type="homepage">https://github.com/fastrizwaan/Globe</url>
+  <url type="bugtracker">https://github.com/fastrizwaan/Globe/issues</url>
+  <url type="vcs-browser">https://github.com/fastrizwaan/Globe</url>
   <categories>
     <category>Network</category>
     <category>WebBrowser</category>
@@ -73,6 +76,14 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.0" date="2026-12-27">
+      <description>
+        <ul>
+          <li>GoBird is now called Globe, and has a new icon</li>
+          <li>Globe takes over your bookmarks, history, tabs and settings from GoBird when it starts for the first time. After that, you can remove GoBird</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-27">
       <description>
         <ul>

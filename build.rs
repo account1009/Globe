@@ -14,9 +14,9 @@ fn main() {
         println!("cargo:rerun-if-env-changed={name}");
         env::var(name).map(PathBuf::from).unwrap_or_else(|_| root.join(default))
     };
-    let ladybird = dir("GOBIRD_LADYBIRD", "third_party/ladybird");
-    let generated = dir("GOBIRD_GENERATED", "build/gen");
-    let engine = dir("GOBIRD_ENGINE_LIB", "engine/lib");
+    let ladybird = dir("GLOBE_LADYBIRD", "third_party/ladybird");
+    let generated = dir("GLOBE_GENERATED", "build/gen");
+    let engine = dir("GLOBE_ENGINE_LIB", "engine/lib");
     println!("cargo:rerun-if-changed=bridge");
 
     // These have to match how the engine was built, as they change the layout of its classes.
@@ -48,7 +48,7 @@ fn main() {
         (object, thread::spawn(move || command.status().expect("clang++ is needed").success()))
     }).collect();
     let mut archive = Command::new("ar");
-    archive.arg("crs").arg(out.join("libgobird_bridge.a"));
+    archive.arg("crs").arg(out.join("libglobe_bridge.a"));
     for (object, job) in jobs {
         assert!(job.join().unwrap(), "compiling the bridge failed");
         archive.arg(object);
@@ -56,7 +56,7 @@ fn main() {
     assert!(archive.status().unwrap().success());
 
     println!("cargo:rustc-link-search=native={}", out.display());
-    println!("cargo:rustc-link-lib=static=gobird_bridge");
+    println!("cargo:rustc-link-lib=static=globe_bridge");
     println!("cargo:rustc-link-search=native={}", engine.display());
     for library in LIBRARIES {
         println!("cargo:rustc-link-lib=dylib=lagom-{library}");
