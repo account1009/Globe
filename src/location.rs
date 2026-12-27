@@ -324,6 +324,8 @@ impl Location {
             }));
         } else if !loading && let Some(source) = pulse.take() {
             source.remove();
+            // A bar that has pulsed asks for every frame of the screen, even when it is hidden, until it gets a fraction.
+            self.progress.set_fraction(0.0);
         }
     }
 
