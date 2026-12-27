@@ -66,12 +66,12 @@ Neither updates the engine by itself. Its fixes, security fixes included, only a
 
 ## Benchmarks
 
-GoBird 0.2.1 next to other browsers, on a laptop with an Intel Core i5-1035G4 and 8 GB of memory. Lower is better. CPU is
+GoBird next to other browsers, on a laptop with an Intel Core i5-1035G4 and 8 GB of memory. Lower is better. CPU is
 in percent of one core.
 
 | One long article | Memory | CPU, idle | CPU, scrolling |
 | --- | --- | --- | --- |
-| **GoBird 0.2.1** | 307 MB | 0.02% | 29% |
+| **GoBird** | 307 MB | 0.02% | 29% |
 | Ladybird 2026.52.0 | 320 MB | 0.03% | 27% |
 | GNOME Web 51.3 | 275 MB | 0.03% | 47% |
 | Chrome 159 | 559 MB | 0.04% | 34% |
@@ -79,7 +79,7 @@ in percent of one core.
 
 | | Memory, 10 tabs | Memory, 720p video | CPU, 720p video | Dropped frames |
 | --- | --- | --- | --- | --- |
-| **GoBird 0.2.1** | 821 MB | 308 MB | 41% | 0 |
+| **GoBird** | 708 MB | 308 MB | 41% | 0 |
 | Ladybird 2026.52.0 | 784 MB | 341 MB | 47% | 0 |
 | GNOME Web 51.3 | 687 MB | – | – | – |
 | Chrome 159 | 668 MB | 555 MB | 18% | 7–11% |
@@ -90,7 +90,8 @@ need less memory, and Chrome and Firefox play video with less CPU.
 
 These are averages of two to four runs on 27 December 2026, on Fedora 45. The pages were made for the test and came from
 the same computer, so real websites will give other numbers. Each browser ran alone on an invisible 1280×800 display, with
-a profile that had been used once. Memory is that of all processes of a browser (PSS), and may not include all memory of
+a profile that had been used once. GoBird was version 0.2.1, except for the 10 tabs: those are with the change of 0.2.2
+that makes them take less memory, and with a new profile. Memory is that of all processes of a browser (PSS), and may not include all memory of
 the GPU. Idle is the median after the browser had settled, which took Firefox about a minute. Chrome ran without the
 updates of its components. GNOME Web did not play the video in this setup.
 

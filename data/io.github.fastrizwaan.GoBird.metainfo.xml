@@ -73,6 +73,14 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.2.2" date="2026-12-27">
+      <description>
+        <ul>
+          <li>Pages that open in the background take less memory, most of all long ones</li>
+          <li>Pages that open in the background know the size of the window, instead of being told that it is zero</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-27">
       <description>
         <ul>
