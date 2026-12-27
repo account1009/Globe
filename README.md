@@ -107,10 +107,10 @@ DNS over HTTPS uses Cloudflare unless you choose another provider, or your own s
 fallback to unencrypted DNS: if the provider cannot be reached, pages do not load. The system still looks up the name of
 the provider itself, and names in local domains such as `.lan`.
 
-Some networks also read the name of a website when a connection starts, and cut the connection. GoBird then tries again
-with the name split up, which many of these filters do not put together (`src/relay.rs`). Its engine makes connections
-through a relay inside GoBird for that, so it does not use HTTP/3. Preferences can turn this off, and has a field for a
-proxy, which is used instead of the relay.
+Connection Recovery keeps websites loading on networks that cut a connection when they read the name of the website in
+it. GoBird then reconnects with the name sent in two parts, which TLS allows (`src/relay.rs`). The encryption and the
+checks of certificates stay the same. The engine makes its connections through a relay inside GoBird for this, so it does
+not use HTTP/3. It is on by default, and Preferences can turn it off. A proxy set there is used instead of the relay.
 
 ### Settings for development
 

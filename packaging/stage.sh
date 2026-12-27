@@ -11,12 +11,21 @@ mkdir -p "$to/bin" "$to/lib" "$to/share/icons"
 # The engine, without its Qt interface, command line tools and files for developers.
 cp -a engine/libexec engine/ssl "$to/"
 cp -a engine/share/Lagom engine/share/Ladybird engine/share/licenses engine/share/pdfjs "$to/share/"
-rm -rf "$to"/share/Lagom/*.cmake
+rm -rf "$to"/share/Lagom/*.cmake "$to"/share/Ladybird/*.cmake
+rmdir "$to/share/Ladybird" 2>/dev/null || true
 for lib in engine/lib/*; do
   case ${lib##*/} in libQt6*|libedit*|libicutest*|*.prl|*.a|*.la|debug|cmake|pkgconfig) continue;; esac
   cp -a "$lib" "$to/lib/"
 done
 cp target/release/gobird "$to/bin/"
+# Packages have the engine in lib/, so they do not need the path to it in the source tree.
+python3 - "$to/bin/gobird" <<'EOF'
+import sys
+path, extra = sys.argv[1], b":$ORIGIN/../../engine/lib"
+data = open(path, "rb").read()
+assert data.count(extra) == 1, "unexpected RUNPATH"
+open(path, "wb").write(data.replace(extra, bytes(len(extra))))
+EOF
 install -Dm644 -t "$to/share/licenses/$id" LICENSE LICENSES/*
 install -Dm644 -t "$to/share/applications" data/$id.desktop
 install -Dm644 -t "$to/share/metainfo" data/$id.metainfo.xml

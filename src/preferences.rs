@@ -190,7 +190,7 @@ fn dns_group(dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
     group.add(&toggle);
     group.add(&provider);
     group.add(&custom);
-    let unblock = adw::SwitchRow::builder().title("Get Past Blocked Connections").subtitle("If the network cuts the connection to a website, try again with its name split up")
+    let unblock = adw::SwitchRow::builder().title("Connection Recovery").subtitle("If the network cuts off a website, reconnect with its name sent in two parts")
         .active(store::flag("unblock", true)).build();
     unblock.connect_active_notify(glib::clone!(#[weak] dialog, move |row| {
         store::set("unblock", row.is_active());
