@@ -1,0 +1,42 @@
+wait 4
+click 60 107
+wait 0.3
+shot clicked
+text hé ok
+key ctrl+k
+wait 0.5
+click 30 145
+wait 0.8
+shot alert
+key Return
+wait 0.6
+click 30 185
+wait 0.8
+key Return
+wait 0.6
+click 30 225
+wait 0.8
+text zed
+key Return
+wait 0.6
+click 40 265
+wait 0.8
+shot select
+key Down
+key Return
+wait 0.6
+click 122 387
+wait 1
+shot date
+key Return
+wait 0.6
+shot after
+click 35 505
+wait 1.5
+shot auth
+text user
+key Tab
+text pass
+key Return
+wait 1.5
+shot signed

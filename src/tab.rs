@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A tab: its page, and what is shown over or instead of the page.
+use crate::{app, dialogs, engine::{self, Event, Kind}, ffi, page_view::PageView, start_page, store};
+use adw::prelude::*;
+use gtk::{gdk, glib};
+use std::{cell::{Cell, RefCell}, rc::Rc};
+
+pub struct Inner {
+    pub root: gtk::Overlay,
+    pub page: PageView,
+    pub private: bool,
+    pub url: RefCell<String>,
+    pub title: RefCell<String>,
+    pub flags: Cell<i64>,
+    pub zoom: Cell<f64>,
+    pub icon: RefCell<Option<gdk::Texture>>,
+    /// The dialog that the page waits for, which the page can take back.
+    pub dialog: RefCell<Option<adw::AlertDialog>>,
+    pub popover: RefCell<Option<gtk::Popover>>,
+    /// The engine has closed the page, or did not answer when asked to.
+    pub closed: Cell<bool>,
+    pub close_requested: Cell<Option<std::time::Instant>>,
+    stack: gtk::Stack,
+    crash: adw::StatusPage,
+    link: gtk::Label,
+    /// The address of a restored tab, which only loads once the tab is shown.
+    waiting: RefCell<Option<String>>,
+}
+
+#[derive(Clone)]
+pub struct Tab(pub Rc<Inner>);
+
+impl std::ops::Deref for Tab {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+impl PartialEq for Tab {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Tab {
+    pub fn new(private: bool) -> Self {
+        let page = PageView::default();
+        let crash = adw::StatusPage::builder().icon_name("computer-fail-symbolic").title("This Page Stopped Working").build();
+        let reload = gtk::Button::builder().label("_Reload").use_underline(true).halign(gtk::Align::Center)
+            .action_name("win.reload").css_classes(["pill", "suggested-action"]).build();
+        crash.set_child(Some(&reload));
+        let start = start_page::new(private);
+        // Without a focused widget that is on the screen, the window would not hear of keys.
+        start.set_focusable(true);
+        start.add_css_class("start-page");
+        crash.set_focusable(true);
+        crash.add_css_class("background");
+        crash.set_visible(false);
+        let stack = gtk::Stack::new();
+        stack.add_named(&start, Some("start"));
+        stack.add_named(&page, Some("page"));
+
+        let link = gtk::Label::builder().halign(gtk::Align::Start).valign(gtk::Align::End).visible(false)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(80).css_classes(["osd", "link-status"]).build();
+        link.set_can_target(false);
+        let root = gtk::Overlay::builder().child(&stack).build();
+        root.add_overlay(&link);
+        // The page stays behind this, since the engine waits for it to be drawn again before it calls it recovered.
+        root.add_overlay(&crash);
+
+        let tab = Tab(Rc::new(Inner {
+            root, page, private, stack, crash, link,
+            url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
+            icon: Default::default(), dialog: Default::default(), popover: Default::default(),
+            closed: Default::default(), close_requested: Default::default(), waiting: Default::default(),
+        }));
+        let weak = Rc::downgrade(&tab.0);
+        tab.page.connect_shortcut(move |key, state| {
+            let Some(tab) = weak.upgrade() else { return };
+            if let Some(action) = crate::shortcuts::action(unsafe { glib::translate::from_glib(key) }, state) {
+                let _ = tab.page.activate_action(action, None);
+            }
+        });
+        tab
+    }
+
+    pub fn view(&self) -> u64 {
+        self.page.view()
+    }
+    pub fn has(&self, flag: i64) -> bool {
+        self.flags.get() & flag != 0
+    }
+    pub fn is_start_page(&self) -> bool {
+        self.view() == 0 && self.waiting.borrow().is_none()
+    }
+
+    pub fn display_title(&self) -> String {
+        let title = self.title.borrow();
+        if !title.is_empty() {
+            title.clone()
+        } else if self.is_start_page() {
+            if self.private { "Incognito Tab".into() } else { "New Tab".into() }
+        } else {
+            engine::url_for_display(&self.url.borrow())
+        }
+    }
+
+    pub fn focus(&self) {
+        if self.crash.is_visible() {
+            self.crash.grab_focus();
+        } else if let Some(child) = self.stack.visible_child() {
+            child.grab_focus();
+        }
+    }
+
+    /// Shows a page that the engine has already made.
+    pub fn adopt(&self, view: u64) {
+        self.page.attach(view);
+        self.stack.set_visible_child_name("page");
+        unsafe { ffi::gb_view_refresh(view) };
+    }
+
+    pub fn load(&self, url: &str) {
+        self.waiting.take();
+        if self.view() == 0 {
+            let view = unsafe { ffi::gb_view_new(self.private, self.page.scale(), 0) };
+            if view == 0 {
+                app::toast(&self.root, "The page could not be opened");
+                return;
+            }
+            self.page.attach(view);
+        }
+        self.url.replace(url.to_owned());
+        self.stack.set_visible_child_name("page");
+        engine::load(self.view(), url);
+        self.focus();
+        self.changed();
+    }
+
+    pub fn load_later(&self, page: &store::Page) {
+        self.url.replace(page.url.clone());
+        self.title.replace(page.title.clone());
+        self.waiting.replace(Some(page.url.clone()));
+        self.stack.set_visible_child_name("page");
+    }
+
+    /// Loads a restored tab that has not been shown before.
+    pub fn wake(&self) {
+        let waiting = self.waiting.take();
+        if let Some(url) = waiting {
+            self.load(&url);
+        }
+    }
+
+    pub fn reload(&self, bypass_cache: bool) {
+        if self.view() != 0 {
+            unsafe { ffi::gb_view_reload(self.view(), bypass_cache) };
+        }
+    }
+
+    pub fn close_popover(&self) {
+        let popover = self.popover.take();
+        if let Some(popover) = popover {
+            popover.popdown();
+        }
+    }
+
+    fn changed(&self) {
+        app::tab_changed(self);
+    }
+
+    pub fn handle(&self, event: Event) {
+        let view = event.view;
+        match event.kind {
+            Kind::State => {
+                let crashed = event.a & engine::CRASHED != 0;
+                if crashed != self.has(engine::CRASHED) {
+                    let memory = event.s3.as_deref() == Some("memory");
+                    self.crash.set_description(Some(if memory { "The page used too much memory." } else { "Reloading the page may help." }));
+                    self.stack.set_visible_child_name("page");
+                    self.crash.set_visible(crashed);
+                    if self.root.is_mapped() {
+                        self.focus();
+                    }
+                }
+                self.flags.set(event.a);
+                self.zoom.set(event.x);
+                // Until something commits, a new page is blank, and the address that was asked for says more.
+                if event.text() != "about:blank" || self.url.borrow().is_empty() {
+                    self.url.replace(event.s1.unwrap_or_default());
+                }
+                self.title.replace(event.s2.unwrap_or_default());
+                self.changed();
+            }
+            Kind::Favicon => {
+                let texture = event.data.map(|data| {
+                    let bytes = glib::Bytes::from_owned(data);
+                    gdk::MemoryTexture::new(event.a as i32, event.b as i32, gdk::MemoryFormat::B8g8r8a8Premultiplied, &bytes, event.c as usize).upcast()
+                });
+                self.icon.replace(texture);
+                self.changed();
+            }
+            Kind::LoadFinish => app::save_session_soon(),
+            Kind::LinkHover => {
+                self.link.set_visible(event.s1.is_some());
+                self.link.set_label(&engine::url_for_display(event.text()));
+            }
+            Kind::Cursor => self.page.set_cursor_from_name(event.s1.as_deref()),
+            Kind::Tooltip => self.page.set_tooltip_text(event.s1.as_deref()),
+            Kind::KeyUnhandled => self.page.key_was_unhandled(event.id),
+            Kind::InputMethod => self.page.set_input_method(event.a != 0, event.b, event.c, event.d),
+            Kind::Validation => app::toast(&self.root, event.text()),
+            Kind::DismissDialog => {
+                let dialog = self.dialog.take();
+                if let Some(dialog) = dialog {
+                    dialog.set_close_response(if event.a != 0 { "ok" } else { "cancel" });
+                    dialog.close();
+                }
+            }
+            Kind::CancelPermission | Kind::CancelAuth => {
+                let dialog = self.dialog.take();
+                if let Some(dialog) = dialog {
+                    dialog.close();
+                }
+            }
+            Kind::CloseSelect => self.close_popover(),
+            Kind::Alert | Kind::Confirm | Kind::Prompt | Kind::BeforeUnload | Kind::ExternalUrl | Kind::Permission
+            | Kind::PasteConfirm | Kind::Auth => dialogs::ask(self, event),
+            Kind::FilePicker => dialogs::pick_files(self, event),
+            Kind::ColorPicker => dialogs::pick_color(self, event),
+            Kind::DatePicker => dialogs::pick_date(self, event),
+            Kind::Select => dialogs::select(self, event),
+            Kind::ContextMenu => dialogs::context_menu(self, event),
+            _ => eprintln!("GoBird: unexpected {:?} for view {view}", event.kind),
+        }
+    }
+}

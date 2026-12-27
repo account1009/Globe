@@ -1,0 +1,16 @@
+wait 4
+sh ls $OUT/data
+run http://127.0.0.1:PORT/second.html
+wait 1.5
+shot tab
+run --private-window
+wait 1.5
+shot private
+key ctrl+w
+wait 1
+sh pkill -KILL -f "ladybird-hub.*$OUT/data"; echo killed hub
+wait 2
+key Return
+wait 4
+shot restarted
+sh pgrep -fc "ladybird-hub.*$OUT/dat[a]"

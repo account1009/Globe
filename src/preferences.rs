@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The preferences. Those that concern pages are passed on to the engine.
+use crate::{engine, ffi, relay, store, window::Window};
+use adw::prelude::*;
+use gtk::glib;
+use serde_json::{Value, json};
+use std::cell::Cell;
+
+/// The servers to choose from for DNS over HTTPS. The first one is used unless the user says otherwise.
+const DNS_SERVERS: [(&str, &str); 4] = [
+    ("Cloudflare", "https://cloudflare-dns.com/dns-query"),
+    ("Quad9", "https://dns.quad9.net/dns-query"),
+    ("Google", "https://dns.google/dns-query"),
+    ("AdGuard", "https://dns.adguard-dns.com/dns-query"),
+];
+/// Names that only the local network knows, so they are left to the system. The engine does so for ".local" by itself.
+const LOCAL_DOMAINS: [&str; 8] = ["lan", "home", "home.arpa", "internal", "intranet", "private", "corp", "localdomain"];
+
+const THEMES: [&str; 3] = ["system", "light", "dark"];
+
+const ZOOMS: [i64; 7] = [75, 90, 100, 110, 125, 150, 200];
+
+pub fn send_to_engine() {
+    engine::update_settings(&json!({
+        "globalPrivacyControl": store::flag("privacy-control", true),
+        "content": { "defaultZoomLevelFactor": store::number("default-zoom", 100) as f64 / 100.0 },
+    }));
+}
+
+/// Turns off the engine's check for new versions of Ladybird, which say nothing about GoBird. It runs as soon as the
+/// engine starts, so this has to be in place before that.
+pub fn prepare_engine_profile(profile: &std::path::Path) {
+    let path = profile.join("config/Settings.json");
+    let before = std::fs::read(&path).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok())
+        .filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut settings = before.clone();
+    settings["backgroundNetworking"]["features"]["updateChecks"] = json!(false);
+    // This is done once for every profile, so that turning it off lasts. A server that was chosen before is kept.
+    let first_time = !store::flag("dns-prepared", false);
+    if first_time && settings["dnsSettings"]["mode"] != "custom" {
+        settings["dnsSettings"] = dns_settings(DNS_SERVERS[0].1).expect("the address is valid");
+        settings["dnsSettings"]["exceptions"] = match &before["dnsSettings"]["exceptions"] {
+            Value::Array(exceptions) if !exceptions.is_empty() => json!(exceptions),
+            _ => json!(LOCAL_DOMAINS),
+        };
+    }
+    if settings == before {
+        store::set("dns-prepared", true);
+        return;
+    }
+    let saved = std::fs::create_dir_all(profile.join("config")).and_then(|_| std::fs::write(&path, settings.to_string()));
+    if let Err(error) = saved {
+        eprintln!("GoBird: cannot prepare the engine's settings: {error}");
+    } else if first_time {
+        store::set("dns-prepared", true);
+    }
+}
+
+/// The engine's settings for DNS over HTTPS with the server at an address, if that is one.
+fn dns_settings(address: &str) -> Option<Value> {
+    let address = address.trim();
+    let address = if address.contains("://") { address.to_owned() } else { format!("https://{address}") };
+    let uri = glib::Uri::parse(&address, glib::UriFlags::ENCODED).ok().filter(|uri| uri.scheme() == "https" && uri.userinfo().is_none())?;
+    let host = uri.host().filter(|host| !host.is_empty() && host.is_ascii() && !host.contains('%'))?;
+    let port = if uri.port() == -1 { 443 } else { uri.port() };
+    let path = match (uri.path().as_str(), uri.query()) {
+        ("" | "/", None) => "/dns-query".to_owned(),
+        (path, None) => path.to_owned(),
+        (path, Some(query)) => format!("{path}?{query}"),
+    };
+    (port > 0 && path.starts_with('/')).then(|| json!({ "mode": "custom", "type": "https", "server": host.as_str(), "port": port, "path": path, "auto": false }))
+}
+
+/// The address of the server that is asked over HTTPS, if one is.
+fn dns_address(settings: &Value) -> Option<String> {
+    if settings["mode"] != "custom" || settings["type"] != "https" {
+        return None;
+    }
+    let host = settings["server"].as_str()?;
+    let host = if host.contains(':') { format!("[{host}]") } else { host.to_owned() };
+    let port = settings["port"].as_u64().filter(|port| *port != 443).map(|port| format!(":{port}")).unwrap_or_default();
+    Some(format!("https://{host}{port}{}", settings["path"].as_str()?))
+}
+
+/// Has GoBird's relay look names up like the engine does.
+fn apply_dns(settings: &Value) {
+    let server = dns_address(settings);
+    relay::set_dns(relay::Dns {
+        unsupported: server.is_none() && settings["mode"] == "custom",
+        exceptions: settings["exceptions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect(),
+        server,
+    });
+}
+
+/// Applies the settings that GoBird itself follows.
+pub fn apply() {
+    apply_dns(&engine::settings()["dnsSettings"]);
+    apply_theme();
+}
+
+/// Shows the theme that the settings ask for, in the interface and in web pages.
+pub fn apply_theme() {
+    thread_local!(static APPLIED: Cell<Option<(bool, bool)>> = const { Cell::new(None) });
+    let appearance = &engine::settings()["appearance"];
+    let style = adw::StyleManager::default();
+    // This may lead back here, before it returns.
+    style.set_color_scheme(match appearance["interfaceTheme"].as_str() {
+        Some("light") => adw::ColorScheme::ForceLight,
+        Some("dark") => adw::ColorScheme::ForceDark,
+        _ => adw::ColorScheme::Default,
+    });
+    let dark = style.is_dark();
+    let websites = match appearance["websiteColorScheme"].as_str() {
+        Some("light") => false,
+        Some("dark") => true,
+        _ => dark,
+    };
+    if APPLIED.replace(Some((dark, websites))) != Some((dark, websites)) {
+        unsafe { ffi::gb_set_dark(dark, websites) };
+    }
+}
+
+fn theme_row(title: &str, names: [&str; 3], key: &'static str) -> adw::ComboRow {
+    let settings = engine::settings();
+    let current = THEMES.iter().position(|theme| settings["appearance"][key] == *theme).unwrap_or(0);
+    let row = adw::ComboRow::builder().title(title).model(&gtk::StringList::new(&names)).selected(current as u32).build();
+    row.connect_selected_notify(move |row| {
+        engine::update_settings(&json!({ "appearance": { key: THEMES[row.selected() as usize] } }));
+        apply_theme();
+    });
+    row
+}
+
+fn appearance_group() -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title("Appearance").build();
+    group.add(&theme_row("Theme", ["Follow System", "Light", "Dark"], "interfaceTheme"));
+    group.add(&theme_row("Websites", ["Same as Theme", "Light", "Dark"], "websiteColorScheme"));
+    let force = adw::SwitchRow::builder().title("Always Dark Websites").subtitle("Also darkens websites without a dark style, whichever theme is used")
+        .active(engine::settings()["content"]["enableForceDark"] == true).build();
+    force.connect_active_notify(|row| engine::update_settings(&json!({ "content": { "enableForceDark": row.is_active() } })));
+    group.add(&force);
+    group
+}
+
+fn dns_group(dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title("Secure DNS")
+        .description("Hides from your network which sites are looked up. The provider sees them instead. If pages stop loading, such as on a Wi-Fi network with a sign-in page, turn this off.").build();
+    let active = dns_address(&engine::settings()["dnsSettings"]);
+    let address = active.clone().or_else(|| store::text("dns-server")).unwrap_or_else(|| DNS_SERVERS[0].1.into());
+    let known = DNS_SERVERS.iter().position(|server| server.1 == address);
+
+    let toggle = adw::SwitchRow::builder().title("DNS over HTTPS").subtitle("Look up website addresses over an encrypted connection").active(active.is_some()).build();
+    let names: Vec<_> = DNS_SERVERS.iter().map(|server| server.0).chain(["Custom"]).collect();
+    let provider = adw::ComboRow::builder().title("Provider").model(&gtk::StringList::new(&names)).selected(known.unwrap_or(DNS_SERVERS.len()) as u32).build();
+    let custom = adw::EntryRow::builder().title("Server Address").show_apply_button(true).input_purpose(gtk::InputPurpose::Url).build();
+    if known.is_none() {
+        custom.set_text(&address);
+    }
+    toggle.bind_property("active", &provider, "sensitive").sync_create().build();
+    toggle.bind_property("active", &custom, "sensitive").sync_create().build();
+    custom.set_visible(known.is_none());
+
+    // An address that is not finished changes nothing, so the server from before stays in use.
+    let apply = glib::clone!(#[weak] toggle, #[weak] provider, #[weak] custom, move || {
+        if !toggle.is_active() {
+            engine::update_settings(&json!({ "dnsSettings": { "mode": "system" } }));
+            apply();
+            return;
+        }
+        let address = DNS_SERVERS.get(provider.selected() as usize).map(|server| server.1.to_owned()).unwrap_or_else(|| custom.text().into());
+        let settings = dns_settings(&address);
+        if settings.is_none() && !address.is_empty() { custom.add_css_class("error") } else { custom.remove_css_class("error") }
+        if let Some(settings) = settings {
+            store::set("dns-server", dns_address(&settings));
+            engine::update_settings(&json!({ "dnsSettings": settings }));
+            apply();
+        }
+    });
+    toggle.connect_active_notify(glib::clone!(#[strong] apply, move |_| apply()));
+    provider.connect_selected_notify(glib::clone!(#[strong] apply, #[weak] custom, move |provider| {
+        let chosen = provider.selected() as usize == DNS_SERVERS.len();
+        custom.set_visible(chosen);
+        if chosen {
+            // The dialog scrolls to the entry, for which it needs its place first.
+            glib::timeout_add_local_once(std::time::Duration::from_millis(100), glib::clone!(#[weak] custom, move || { custom.grab_focus(); }));
+        }
+        apply();
+    }));
+    custom.connect_apply(move |_| apply());
+    group.add(&toggle);
+    group.add(&provider);
+    group.add(&custom);
+    let unblock = adw::SwitchRow::builder().title("Get Past Blocked Connections").subtitle("If the network cuts the connection to a website, try again with its name split up")
+        .active(store::flag("unblock", true)).build();
+    unblock.connect_active_notify(glib::clone!(#[weak] dialog, move |row| {
+        store::set("unblock", row.is_active());
+        ask_for_restart(&dialog);
+    }));
+    group.add(&unblock);
+    group
+}
+
+/// The address of a proxy the way that the engine takes it, if the text is one.
+fn proxy_address(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (scheme, rest) = text.split_once("://").unwrap_or(("http", text));
+    let scheme = match scheme.to_ascii_lowercase().as_str() {
+        "http" => "http",
+        "https" => "https",
+        // With these, the proxy also looks up the names of sites. Otherwise the network could tell which they are.
+        "socks" | "socks5" | "socks5h" => "socks5h",
+        "socks4" | "socks4a" => "socks4a",
+        _ => return None,
+    };
+    let address = format!("{scheme}://{}", rest.trim_end_matches('/'));
+    let uri = glib::Uri::parse(&address, glib::UriFlags::ENCODED).ok()?;
+    let complete = uri.host().is_some_and(|host| !host.is_empty()) && uri.port() > 0 && uri.path().is_empty() && uri.query().is_none();
+    complete.then_some(address)
+}
+
+/// The proxy that the user wants, if any.
+pub fn proxy() -> Option<String> {
+    store::text("proxy").filter(|_| store::flag("use-proxy", false)).and_then(|text| proxy_address(&text))
+}
+
+/// What the engine connects through: the user's proxy, or else GoBird's own relay.
+pub fn engine_proxy() -> Option<String> {
+    // A proxy that the system asks for is left to the engine.
+    let from_system = || std::env::vars_os().any(|(name, value)| {
+        !value.is_empty() && ["http_proxy", "https_proxy", "all_proxy"].contains(&name.to_string_lossy().to_lowercase().as_str())
+    });
+    proxy().or_else(|| {
+        if from_system() {
+            return None;
+        }
+        let relay = store::flag("unblock", true).then(relay::start)?;
+        relay.inspect_err(|error| eprintln!("GoBird: cannot start the relay: {error}")).ok()
+    })
+}
+
+fn ask_for_restart(dialog: &adw::PreferencesDialog) {
+    dialog.add_toast(adw::Toast::builder().title("Restart GoBird to apply this").button_label("_Restart").action_name("app.restart").timeout(0).build());
+}
+
+fn proxy_group(dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title("Proxy")
+        .description("Loads websites through another server, such as one of a VPN provider. It also looks up their addresses then, instead of the DNS provider.").build();
+    let toggle = adw::SwitchRow::builder().title("Use a Proxy").active(proxy().is_some()).build();
+    let address = adw::EntryRow::builder().title("Address, such as socks5://host:1080").show_apply_button(true).input_purpose(gtk::InputPurpose::Url)
+        .text(store::text("proxy").unwrap_or_default()).build();
+    toggle.bind_property("active", &address, "sensitive").sync_create().build();
+    let apply = glib::clone!(#[weak] toggle, #[weak] address, #[weak] dialog, move || {
+        let before = proxy();
+        let text = address.text();
+        let valid = proxy_address(&text).is_some();
+        if valid || text.is_empty() { address.remove_css_class("error") } else { address.add_css_class("error") }
+        // As above, an address that is not finished changes nothing.
+        if !toggle.is_active() {
+            store::set("use-proxy", false);
+        } else if valid {
+            store::set("proxy", text.trim());
+            store::set("use-proxy", true);
+        }
+        if proxy() != before {
+            ask_for_restart(&dialog);
+        }
+    });
+    toggle.connect_active_notify(glib::clone!(#[strong] apply, #[weak] address, move |toggle| {
+        apply();
+        if toggle.is_active() && proxy().is_none() {
+            address.grab_focus();
+        }
+    }));
+    address.connect_apply(move |_| apply());
+    group.add(&toggle);
+    group.add(&address);
+    group
+}
+
+fn switch(title: &str, subtitle: &str, key: &'static str, default: bool) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder().title(title).subtitle(subtitle).active(store::flag(key, default)).build();
+    row.connect_active_notify(move |row| {
+        store::set(key, row.is_active());
+        send_to_engine();
+    });
+    row
+}
+
+pub fn show(window: &Window) {
+    let general = adw::PreferencesGroup::builder().title("General").build();
+    let names: Vec<_> = store::SEARCH_ENGINES.iter().map(|engine| engine.name).collect();
+    let current = store::SEARCH_ENGINES.iter().position(|engine| engine.name == store::search_engine().name).unwrap_or(0);
+    let search = adw::ComboRow::builder().title("Search Engine").model(&gtk::StringList::new(&names)).selected(current as u32).build();
+    search.connect_selected_notify(|row| store::set("search-engine", store::SEARCH_ENGINES[row.selected() as usize].name));
+    general.add(&search);
+    general.add(&switch("Reopen Tabs at Start", "Continue where you left off", "restore-session", true));
+    general.add(&switch("Ask Where to Save Downloads", "Otherwise they go to the Downloads folder", "ask-download", false));
+
+    let pages = adw::PreferencesGroup::builder().title("Web Pages").build();
+    let labels: Vec<_> = ZOOMS.iter().map(|zoom| format!("{zoom}%")).collect();
+    let labels: Vec<_> = labels.iter().map(String::as_str).collect();
+    let zoom = store::number("default-zoom", 100);
+    let zoom = adw::ComboRow::builder().title("Default Zoom").model(&gtk::StringList::new(&labels)).selected(ZOOMS.iter().position(|z| *z == zoom).unwrap_or(2) as u32).build();
+    zoom.connect_selected_notify(|row| {
+        store::set("default-zoom", ZOOMS[row.selected() as usize]);
+        send_to_engine();
+    });
+    pages.add(&zoom);
+    pages.add(&switch("Ask Sites Not to Sell Your Data", "Sends the Global Privacy Control signal", "privacy-control", true));
+    pages.add(&switch("Inspect Element", "Show it in the menu of pages, for web developers", "developer-tools", false));
+
+    let engine_group = adw::PreferencesGroup::builder().title("Ladybird Engine").build();
+    let more = adw::ActionRow::builder().title("Engine Settings").subtitle("Cookies, site data, permissions and more").activatable(true).build();
+    more.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    engine_group.add(&more);
+
+    let dialog = adw::PreferencesDialog::new();
+    let page = adw::PreferencesPage::new();
+    page.add(&general);
+    page.add(&appearance_group());
+    page.add(&dns_group(&dialog));
+    page.add(&proxy_group(&dialog));
+    page.add(&pages);
+    page.add(&engine_group);
+    dialog.add(&page);
+    more.connect_activated(glib::clone!(#[weak] dialog, #[strong] window, move |_| {
+        dialog.close();
+        window.add_tab(None, true).load("about:settings");
+    }));
+    dialog.present(Some(&window.window));
+}

@@ -1,0 +1,134 @@
+<p align="center"><img src="data/icons/hicolor/256x256/apps/io.github.fastrizwaan.GoBird.png" width="160" alt=""></p>
+
+# GoBird
+
+A web browser for GNOME: a GTK 4 / libadwaita interface in the style of GNOME Web, written in Rust, on the engine of
+[Ladybird](https://ladybird.org). GoBird is an independent project, not made or endorsed by the Ladybird Browser
+Initiative.
+
+- Tabs, a tab overview, incognito windows, bookmarks in a sidebar, history, downloads and session restore
+- DNS over HTTPS from the first start, with a choice of providers
+- Light and dark style, which pages follow too
+- Bars at the bottom in narrow windows
+
+The engine is young. Expect pages that look wrong or do not work, and keep another browser for what matters.
+
+## Install
+
+Both packages are for 64-bit Intel and AMD processors, and are on the
+[releases page](https://github.com/fastrizwaan/GoBird/releases).
+
+**Flatpak**, which gets the GNOME 51 runtime from Flathub if you do not have it:
+
+    ./install.sh GoBird-x86_64.flatpak           # or: flatpak install --user GoBird-x86_64.flatpak
+    flatpak run io.github.fastrizwaan.GoBird
+
+**AppImage**, for systems with glibc 2.39 or newer, such as Ubuntu 24.04 and Fedora 40:
+
+    chmod +x GoBird-x86_64.AppImage
+    ./GoBird-x86_64.AppImage
+
+Neither updates the engine by itself. Its fixes, security fixes included, only arrive with a new version of GoBird.
+
+## Build
+
+To build GoBird and install it as a flatpak in one go, run `./install.sh`. The first time, it downloads a few gigabytes
+for the SDK and the engine. After a `git pull`, run it again to update. `./install.sh --uninstall` removes GoBird, and
+keeps your bookmarks, history and settings.
+
+The single steps:
+
+This needs flatpak, Python and git. The compilers come from the GNOME SDK:
+
+    flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
+      org.freedesktop.Sdk.Extension.llvm22//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
+
+    scripts/setup-engine.sh --get-engine         # once: gets the engine and its source, generates headers
+    packaging/flatpak/build.sh --install         # builds the flatpak and installs it for you
+    packaging/flatpak/build.sh --bundle          # makes build/GoBird-x86_64.flatpak
+    packaging/appimage/build.sh                  # makes build/GoBird-x86_64.AppImage
+
+Without `--get-engine`, it uses the `org.ladybird.Ladybird` 2026.52.0 that you have installed.
+
+For work on the code, `scripts/sdk.sh 'cargo build'` makes `target/debug/gobird`. It runs directly on a system with
+GTK 4.18 and libadwaita 1.8 or newer.
+
+GitHub builds both packages for every push (`.github/workflows/packages.yml`). A tag such as `v0.1.0` also makes a draft
+release with them, to look at and publish.
+
+## How it works
+
+Ladybird runs as a set of processes: a hub, and others for pages, the network and graphics. Its Qt interface is one more
+process that talks to the hub. GoBird takes the place of that interface:
+
+    src/ (Rust, GTK) -> bridge/ (C++, a small C interface) -> ladybird-hub and the rest of the engine
+
+The engine is not compiled here. It is taken as it is from the Ladybird flatpak, and the bridge is compiled against the
+matching source. That makes GoBird quick to build, but ties it to **Ladybird 2026.52.0**. A newer engine needs a new
+version and commit in `scripts/setup-engine.sh`, and a bridge that fits its messages.
+
+### New versions of Ladybird
+
+GitHub looks for one every day (`.github/workflows/engine-update.yml`). It builds GoBird with it and loads a test page in
+the result. If that works, it opens a pull request, and otherwise an issue. After merging, raise the version in
+`Cargo.toml` and the metainfo, and push a tag to publish it. For this to work, *Settings → Actions → General* of the
+repository has to allow GitHub Actions to create pull requests.
+
+To do the same by hand:
+
+    scripts/update-engine.sh                     # moves to the newest release
+    scripts/setup-engine.sh --get-engine         # then build and test as above
+
+| Folder | Content |
+| --- | --- |
+| `src/` | The interface, in Rust |
+| `bridge/` | The connection to the engine, in C++ |
+| `data/` | Icons, style, desktop file and metainfo |
+| `packaging/` | What makes the flatpak and the AppImage |
+| `scripts/` | Preparing the engine, and running commands in the SDK |
+| `tests/` | Tests that use the real program with mouse and keyboard |
+| `engine/`, `third_party/`, `build/`, `target/` | Made by the scripts, not part of the source |
+
+### DNS and connections
+
+DNS over HTTPS uses Cloudflare unless you choose another provider, or your own server, in Preferences. There is no
+fallback to unencrypted DNS: if the provider cannot be reached, pages do not load. The system still looks up the name of
+the provider itself, and names in local domains such as `.lan`.
+
+Some networks also read the name of a website when a connection starts, and cut the connection. GoBird then tries again
+with the name split up, which many of these filters do not put together (`src/relay.rs`). Its engine makes connections
+through a relay inside GoBird for that, so it does not use HTTP/3. Preferences can turn this off, and has a field for a
+proxy, which is used instead of the relay.
+
+### Settings for development
+
+| Variable | Effect |
+| --- | --- |
+| `GOBIRD_DATA_DIR` | Uses another profile, next to a GoBird that is running |
+| `GOBIRD_ENGINE` | Uses the engine in another folder |
+| `GOBIRD_NO_DMABUF` | Copies frames instead of sharing GPU memory |
+| `GOBIRD_DEBUG` | Prints what the engine reports |
+
+## Tests
+
+`scripts/sdk.sh 'cargo test'` tests the relay.
+
+`tests/run.sh <output folder> tests/*.steps` drives the real program on private, invisible displays, and saves
+screenshots. It needs mutter, PipeWire and GStreamer, and about four scenarios at a time is what a computer can take. Set
+`GOBIRD` to test another build, such as the AppImage.
+
+`tests/smoke.sh <output folder> build/GoBird-x86_64.AppImage` only checks that a page gets drawn, which works without a
+graphics card. GitHub uses this one.
+
+## Not there yet
+
+Extensions, passkeys and security keys, page translation, printing, location, and search suggestions from the web.
+Requests of pages for these are declined.
+
+## Licence
+
+GoBird is free software under the [GNU General Public License](LICENSE), version 3 or later.
+
+Ladybird, which GoBird is compiled against and comes with, is under the
+[BSD 2-Clause licence](LICENSES/Ladybird-BSD-2-Clause.txt). The licences of the other libraries are in `share/licenses` of
+the packages.

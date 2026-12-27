@@ -1,0 +1,24 @@
+wait 3.5
+click 150 60
+wait 1.2
+key ctrl+q
+wait 1.5
+start
+wait 4
+shot restored
+key alt+2
+wait 2
+shot second
+sh for h in $(pgrep -f "ladybird-hub.*$OUT/data"); do for z in $(pgrep -P $h ladybird-render); do [ $(ls /proc/$z/task | wc -l) -gt 1 ] && kill -KILL $z; done; done; echo killed page processes
+wait 1.5
+shot crashed
+key ctrl+r
+wait 2.5
+shot reloaded
+sh pkill -KILL -f "ladybird-hub.*$OUT/data"; echo killed hub
+wait 2
+shot stopped
+key Return
+wait 4
+shot restarted
+sh pgrep -fc "ladybird-hub.*$OUT/dat[a]"

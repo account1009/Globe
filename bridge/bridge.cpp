@@ -1,0 +1,1218 @@
+// GoBird's side of the connection to the Ladybird Hub, behind the C interface in bridge.h.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "bridge.h"
+#include "event_loop.h"
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <HubClientDefaults.h>
+#include <Hub/HubServerEndpoint.h>
+#include <LibCore/EventLoop.h>
+#include <LibCore/Process.h>
+#include <LibCore/System.h>
+#include <LibGfx/SystemTheme.h>
+#include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/Encoder.h>
+#include <LibIPC/Transport.h>
+#include <LibURL/Parser.h>
+#include <LibWebCommon/UIEvents/PhysicalKey.h>
+#include <LibWebView/PageBackingStores.h>
+#include <LibWebView/URL.h>
+#include <LibWebView/Utilities.h>
+#include <AK/Hex.h>
+#include <fcntl.h>
+#include <gdk/gdk.h>
+#include <gio/gio.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+namespace {
+
+GbEventCallback s_on_event;
+GbFrameCallback s_on_frame;
+ByteString s_engine_root;
+bool s_dark;
+bool s_websites_dark;
+bool s_accept_dmabuf;
+Gfx::IntSize s_screen { 1920, 1080 };
+Vector<u64>& dmabuf_modifiers()
+{
+    static auto* modifiers = new Vector<u64>;
+    return *modifiers;
+}
+
+ByteString str(char const* text) { return ByteString(text ? text : ""); }
+Utf16String utf16(char const* text) { return Utf16String::from_utf8_with_replacement_character(StringView { text ? text : "", text ? strlen(text) : 0 }); }
+String utf8(char const* text) { return String::from_utf8_with_replacement_character(StringView { text ? text : "", text ? strlen(text) : 0 }); }
+ByteString narrow(Utf16String const& text) { return text.to_byte_string(); }
+Optional<URL::URL> parse(char const* text) { return URL::Parser::basic_parse(utf8(text)); }
+
+// Builds an event, and keeps its strings alive while it is delivered.
+struct Event {
+    explicit Event(GbEventKind kind, u64 view = 0)
+    {
+        event.kind = kind;
+        event.view = view;
+    }
+    Event& id(u64 value) { return event.id = value, *this; }
+    Event& nums(i64 a, i64 b = 0, i64 c = 0, i64 d = 0) { return event.a = a, event.b = b, event.c = c, event.d = d, *this; }
+    Event& x(double value) { return event.x = value, *this; }
+    Event& s1(ByteString value) { return text[0] = move(value), event.s1 = text[0].characters(), *this; }
+    Event& s2(ByteString value) { return text[1] = move(value), event.s2 = text[1].characters(), *this; }
+    Event& s3(ByteString value) { return text[2] = move(value), event.s3 = text[2].characters(), *this; }
+    void send() { s_on_event(&event); }
+
+    GbEvent event {};
+    ByteString text[3];
+};
+
+struct View {
+    AK_ALLOC_WITH_KMALLOC;
+    Hub::ViewState state;
+    WebView::PageBackingStores stores;
+    u64 page_id { 0 };
+    bool is_private { false };
+    double scale { 1 };
+    Optional<Web::HTML::PreparedNavigationDescriptor> menu_link;
+};
+
+HashMap<u64, NonnullOwnPtr<View>>& views()
+{
+    static auto* map = new HashMap<u64, NonnullOwnPtr<View>>;
+    return *map;
+}
+View* find(u64 id)
+{
+    auto it = views().find(id);
+    return it == views().end() ? nullptr : it->value.ptr();
+}
+
+// A frame that GTK still reads from. The compositor gets its buffer back only after the last reader is done.
+struct HeldFrame {
+    u64 page_id { 0 };
+    i32 bitmap_id { -1 };
+    u32 readers { 0 };
+    bool release_when_done { false };
+    RefPtr<Gfx::Bitmap> bitmap;
+};
+HashMap<u64, HeldFrame>& held_frames()
+{
+    static auto* map = new HashMap<u64, HeldFrame>;
+    return *map;
+}
+u64 s_next_token = 1;
+
+StringView cursor_name(Gfx::StandardCursor cursor)
+{
+    using enum Gfx::StandardCursor;
+    switch (cursor) {
+    case Hidden: return "none"sv;
+    case Crosshair: return "crosshair"sv;
+    case IBeam: return "text"sv;
+    case ResizeHorizontal: return "ew-resize"sv;
+    case ResizeVertical: return "ns-resize"sv;
+    case ResizeDiagonalTLBR: return "nwse-resize"sv;
+    case ResizeDiagonalBLTR: return "nesw-resize"sv;
+    case ResizeColumn: return "col-resize"sv;
+    case ResizeRow: return "row-resize"sv;
+    case Hand: return "pointer"sv;
+    case Help: return "help"sv;
+    case OpenHand: return "grab"sv;
+    case Drag: return "grabbing"sv;
+    case DragCopy: return "copy"sv;
+    case DragLink: return "alias"sv;
+    case Move: return "move"sv;
+    case Wait: return "wait"sv;
+    case Progress: return "progress"sv;
+    case Disallowed: return "not-allowed"sv;
+    case Eyedropper: return "crosshair"sv;
+    case ZoomIn: return "zoom-in"sv;
+    case ZoomOut: return "zoom-out"sv;
+    default: return "default"sv;
+    }
+}
+
+Core::AnonymousBuffer system_theme()
+{
+    auto path = ByteString::formatted("{}/share/Lagom/themes/{}.ini", s_engine_root, s_websites_dark ? "Dark"sv : "Default"sv);
+    auto theme = Gfx::load_system_theme(path);
+    if (theme.is_error()) {
+        warnln("GoBird: cannot load {}: {}", path, theme.error());
+        return {};
+    }
+    return theme.release_value();
+}
+
+Hub::UIInfo ui_info()
+{
+    Hub::UIInfo info {};
+    info.interface_color_scheme = s_dark ? Web::CSS::PreferredColorScheme::Dark : Web::CSS::PreferredColorScheme::Light;
+    info.supports_selection_clipboard = true;
+    info.supports_private_browsing_windows = true;
+    info.supports_client_side_window_decorations = true;
+    info.microphone_authorization = WebView::CaptureAuthorization::Authorized;
+    info.camera_authorization = WebView::CaptureAuthorization::Authorized;
+    info.presentation_drm_format_modifiers = dmabuf_modifiers();
+    return info;
+}
+
+class Connection;
+Connection* s_hub;
+RefPtr<Connection> s_connection;
+
+JsonObject option_json(Web::HTML::SelectItemOption const& option)
+{
+    JsonObject object;
+    object.set("id"sv, option.id);
+    object.set("label"sv, MUST(String::from_byte_string(narrow(option.label))));
+    object.set("selected"sv, option.selected);
+    object.set("disabled"sv, option.disabled);
+    return object;
+}
+
+class Connection final : public IPC::ConnectionToServer<HubClientEndpoint, HubServerEndpoint, HubClientDefaults> {
+    C_OBJECT_ABSTRACT(Connection)
+public:
+    explicit Connection(NonnullOwnPtr<IPC::Transport> transport)
+        : IPC::ConnectionToServer<HubClientEndpoint, HubServerEndpoint, HubClientDefaults>(*this, move(transport))
+    {
+    }
+
+    bool initialized { false };
+    ByteString settings_json;
+    Vector<Hub::DownloadState> downloads;
+    u64 next_settings_change { 1 };
+
+    virtual void die() override
+    {
+        if (exchange(initialized, false))
+            Event(GB_EVENT_DISCONNECTED).send();
+    }
+
+    u64 open_view(bool is_private, double scale, Optional<u64> page_host)
+    {
+        Web::DevicePixelRect screen { 0, 0, s_screen.width(), s_screen.height() };
+        WebView::ViewImplementation::ScreenRects rects { { screen }, { screen }, 0 };
+        auto response = create_view({
+            .is_private = is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No,
+            .device_pixel_ratio = scale,
+            .maximum_frames_per_second = 60,
+            .display_id = {},
+            .high_dynamic_range_headroom = {},
+            .system_theme = system_theme(),
+            .screen_rects = move(rects),
+            .owner_view_id = {},
+            .page_host_id = page_host,
+            .websites_prefer_dark = s_websites_dark,
+            .is_tab = true,
+        });
+        auto id = response.view_id();
+        if (id)
+            adopt(id, response.take_state(), is_private, scale);
+        return id;
+    }
+
+    void adopt(u64 id, Hub::ViewState state, bool is_private, double scale)
+    {
+        auto view = make<View>();
+        view->state = move(state);
+        view->is_private = is_private;
+        view->scale = scale;
+        views().set(id, move(view));
+        async_view_set_presents_from_cpu_memory(id, !s_accept_dmabuf);
+    }
+
+    void report_state(u64 id)
+    {
+        auto* view = find(id);
+        if (!view)
+            return;
+        auto& state = view->state;
+        i64 flags = 0;
+        flags |= state.is_loading ? GB_STATE_LOADING : 0;
+        flags |= state.can_navigate_back ? GB_STATE_BACK : 0;
+        flags |= state.can_navigate_forward ? GB_STATE_FORWARD : 0;
+        flags |= state.crash_overlay_active ? GB_STATE_CRASHED : 0;
+        flags |= state.plays_audio_indicator_visible ? GB_STATE_AUDIO : 0;
+        flags |= state.page_mute_state == Web::HTML::MuteState::Muted ? GB_STATE_MUTED : 0;
+        Event event(GB_EVENT_STATE, id);
+        event.s1(state.displayed_url.serialize().to_byte_string()).s2(narrow(state.title)).nums(flags).x(state.zoom_level);
+        if (state.crash_overlay_active)
+            event.s3(state.crash_overlay_is_for_memory_limit ? "memory" : "crash");
+        event.send();
+    }
+
+    void release_or_defer(u64 page_id, i32 bitmap_id)
+    {
+        if (bitmap_id < 0)
+            return;
+        for (auto& [token, held] : held_frames()) {
+            if (held.page_id == page_id && held.bitmap_id == bitmap_id && held.readers) {
+                held.release_when_done = true;
+                return;
+            }
+        }
+        async_release_backing_store(page_id, bitmap_id);
+    }
+
+    // ^HubClient: tabs
+    virtual void view_state_changed(u64 id, Hub::ViewState state) override
+    {
+        if (auto* view = find(id)) {
+            view->state = move(state);
+            report_state(id);
+        }
+    }
+    virtual void view_load_finish(u64 id, URL::URL url) override { Event(GB_EVENT_LOAD_FINISH, id).s1(url.serialize().to_byte_string()).send(); }
+    virtual void view_visited_page(u64 id, URL::URL url, Optional<String> title, WebView::HistoryVisitTransition) override
+    {
+        auto* view = find(id);
+        auto address = WebView::normalize_url_for_history(url);
+        if (view && !view->is_private && address.has_value())
+            Event(GB_EVENT_VISIT, id).s1(address->to_byte_string()).s2(title.value_or({}).to_byte_string()).send();
+    }
+    virtual void view_visited_page_title_change(u64 id, URL::URL url, String title) override
+    {
+        auto* view = find(id);
+        auto address = WebView::normalize_url_for_history(url);
+        if (view && !view->is_private && address.has_value())
+            Event(GB_EVENT_VISIT_TITLE, id).s1(address->to_byte_string()).s2(title.to_byte_string()).send();
+    }
+    virtual void view_favicon_change(u64 id, Optional<Gfx::ShareableBitmap> favicon, Optional<URL::URL>, Vector<URL::URL>) override
+    {
+        Event event(GB_EVENT_FAVICON, id);
+        RefPtr<Gfx::Bitmap> bitmap;
+        if (favicon.has_value() && favicon->is_valid()) {
+            bitmap = favicon->bitmap();
+            event.nums(bitmap->width(), bitmap->height(), bitmap->pitch());
+            event.event.data = bitmap->scanline_u8(0);
+        }
+        event.send();
+    }
+    virtual void view_link_hover(u64 id, URL::URL url) override { Event(GB_EVENT_LINK_HOVER, id).s1(url.serialize().to_byte_string()).send(); }
+    virtual void view_link_unhover(u64 id) override { Event(GB_EVENT_LINK_HOVER, id).send(); }
+    virtual void view_cursor_change(u64 id, Gfx::Cursor cursor) override
+    {
+        auto name = cursor.visit([](Gfx::StandardCursor standard) { return cursor_name(standard); }, [](Gfx::ImageCursor const&) { return "default"sv; });
+        Event(GB_EVENT_CURSOR, id).s1(name).send();
+    }
+    virtual void view_enter_tooltip_area(u64 id, ByteString text) override { Event(GB_EVENT_TOOLTIP, id).s1(move(text)).send(); }
+    virtual void view_leave_tooltip_area(u64 id) override { Event(GB_EVENT_TOOLTIP, id).send(); }
+    virtual void view_close(u64 id) override { Event(GB_EVENT_CLOSE, id).send(); }
+    virtual void view_activate_tab(u64 id) override { Event(GB_EVENT_ACTIVATE, id).send(); }
+    virtual void view_activate_tab_and_window(u64 id) override { Event(GB_EVENT_ACTIVATE, id).send(); }
+    virtual void app_focus_view_from_notification(u64 id) override { Event(GB_EVENT_ACTIVATE, id).send(); }
+    virtual void view_page_background_color_change(u64, Gfx::Color) override { }
+    virtual void view_find_in_page(u64 id, size_t index, Optional<size_t> total) override
+    {
+        Event(GB_EVENT_FIND_RESULT, id).nums(static_cast<i64>(index), total.has_value() ? static_cast<i64>(*total) : -1).send();
+    }
+    virtual void view_input_method_state_change(u64 id) override
+    {
+        auto* view = find(id);
+        if (!view)
+            return;
+        auto& input = view->state.input_method_state;
+        auto rect = input.caret_rect.value_or({});
+        Event(GB_EVENT_INPUT_METHOD, id).nums(input.is_enabled, rect.x().value(), rect.y().value(), rect.height().value()).send();
+    }
+    virtual void view_show_validation_message(u64 id, Gfx::IntPoint, Utf16String message) override { Event(GB_EVENT_VALIDATION, id).s1(narrow(message)).send(); }
+    virtual void view_fullscreen_window(u64 id) override { Event(GB_EVENT_FULLSCREEN, id).nums(1).send(); }
+    virtual void view_exit_fullscreen_window(u64 id) override { Event(GB_EVENT_FULLSCREEN, id).nums(0).send(); }
+
+    // ^HubClient: new tabs and windows
+    void open_tab(URL::URL const& url, bool activate, WebView::IsPrivate is_private, bool window, u64 source = 0)
+    {
+        Event(GB_EVENT_NEW_TAB, source).nums(activate, is_private == WebView::IsPrivate::Yes, window).s1(url.serialize().to_byte_string()).send();
+    }
+    void open_navigation(Web::HTML::PreparedNavigationDescriptor navigation, bool activate, WebView::IsPrivate is_private, bool window, u64 source)
+    {
+        auto secret = is_private == WebView::IsPrivate::Yes;
+        auto* parent = find(source);
+        auto id = open_view(secret, parent ? parent->scale : 1, {});
+        if (!id)
+            return;
+        Event(GB_EVENT_NEW_TAB, source).id(id).nums(activate, secret, window).send();
+        async_view_load_navigation(id, move(navigation));
+    }
+    virtual void view_open_new_view(u64 id, u64 new_id, Hub::ViewState state, Web::HTML::ActivateTab activate, Web::HTML::WebViewHints hints) override
+    {
+        auto* parent = find(id);
+        auto secret = parent && parent->is_private;
+        adopt(new_id, move(state), secret, parent ? parent->scale : 1);
+        Event(GB_EVENT_NEW_TAB, id).id(new_id).nums(activate == Web::HTML::ActivateTab::Yes, secret, hints.popup).send();
+    }
+    virtual void app_open_url_in_new_tab(URL::URL url, Web::HTML::ActivateTab activate, Optional<u64> source, WebView::IsPrivate is_private) override
+    {
+        open_tab(url, activate == Web::HTML::ActivateTab::Yes, is_private, false, source.value_or(0));
+    }
+    virtual void app_open_url_in_new_window(URL::URL url, WebView::IsPrivate is_private) override { open_tab(url, true, is_private, true); }
+    virtual void app_open_url_in_new_tab_from_notification(URL::URL url, Optional<u64> id, WebView::IsPrivate is_private) override { open_tab(url, true, is_private, false, id.value_or(0)); }
+    virtual void app_open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate, Optional<u64> source, WebView::IsPrivate is_private) override
+    {
+        open_navigation(move(navigation), activate == Web::HTML::ActivateTab::Yes, is_private, false, source.value_or(0));
+    }
+    virtual void app_open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private) override
+    {
+        open_navigation(move(navigation), true, is_private, true, 0);
+    }
+    virtual void app_open_new_tab(Vector<URL::URL> urls) override
+    {
+        for (auto& url : urls)
+            open_tab(url, true, WebView::IsPrivate::No, false);
+    }
+    virtual void app_open_urls_in_new_tabs(Vector<URL::URL> urls) override { app_open_new_tab(move(urls)); }
+    virtual void app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) override
+    {
+        for (auto& url : urls)
+            open_tab(url, true, is_private, true);
+    }
+    virtual void app_open_view_in_new_tab(u64 new_id, Optional<u64> source, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate) override
+    {
+        auto secret = is_private == WebView::IsPrivate::Yes;
+        auto* parent = source.has_value() ? find(*source) : nullptr;
+        adopt(new_id, view_description(new_id), secret, parent ? parent->scale : 1);
+        Event(GB_EVENT_NEW_TAB, source.value_or(0)).id(new_id).nums(activate == Web::HTML::ActivateTab::Yes, secret, 0).send();
+    }
+
+    // ^HubClient: frames
+    virtual void view_install_backing_stores(u64 id, u64 page_id, Vector<i32> ids, Vector<Gfx::SharedImage> images) override
+    {
+        auto front = ids.is_empty() ? -1 : ids.first();
+        auto* view = find(id);
+        if (!view) {
+            release_or_defer(page_id, front);
+            return;
+        }
+        if (auto result = view->stores.install(move(ids), move(images)); result.is_error()) {
+            warnln("GoBird: cannot import frames: {}", result.error());
+            release_or_defer(page_id, front);
+            return;
+        }
+        view->page_id = page_id;
+    }
+    virtual void view_add_backing_stores(u64 id, Vector<i32> ids, Vector<Gfx::SharedImage> images) override
+    {
+        if (auto* view = find(id)) {
+            if (auto result = view->stores.add(move(ids), move(images)); result.is_error())
+                warnln("GoBird: cannot import more frames: {}", result.error());
+        }
+    }
+    virtual void view_retire_backing_stores(u64 id, Vector<i32> ids) override
+    {
+        if (auto* view = find(id))
+            view->stores.retire(ids);
+    }
+    virtual void view_present_backing_store(u64 id, u64 page_id, i32 bitmap_id, Gfx::IntSize size, double ratio) override
+    {
+        auto* view = find(id);
+        if (!view) {
+            release_or_defer(page_id, bitmap_id);
+            return;
+        }
+        auto result = view->stores.present(bitmap_id, size, ratio);
+        release_or_defer(page_id, result.bitmap_id_to_release);
+    }
+    virtual void view_accept_presented_backing_store(u64 id, i32, Gfx::IntRect) override
+    {
+        if (auto* view = find(id))
+            send_frame(id, *view);
+    }
+    virtual void view_keep_front_backing_store_as_backup(u64 id) override
+    {
+        if (auto* view = find(id))
+            view->stores.keep_front_as_backup();
+    }
+    virtual void view_clear_backup_backing_store(u64 id) override
+    {
+        if (auto* view = find(id))
+            view->stores.clear_backup();
+    }
+    virtual void view_clear_backing_stores(u64 id) override
+    {
+        if (auto* view = find(id))
+            view->stores.clear();
+    }
+
+    void send_frame(u64 id, View& view)
+    {
+        auto shown = view.stores.displayed_frame();
+        if (!shown.has_value() || !shown->shared_image_buffer || shown->size.is_empty())
+            return;
+        GbFrame frame {};
+        frame.view = id;
+        frame.width = shown->size.width();
+        frame.height = shown->size.height();
+        HeldFrame held { view.page_id, shown->bitmap_id.value_or(-1), 1, false, nullptr };
+
+        if (auto const* dmabuf = shown->shared_image_buffer->linux_dmabuf_handle()) {
+            if (!s_accept_dmabuf || dmabuf->planes.size() > 4)
+                return;
+            frame.fourcc = dmabuf->drm_format;
+            frame.modifier = dmabuf->modifier;
+            frame.buffer_width = dmabuf->size.width();
+            frame.buffer_height = dmabuf->size.height();
+            frame.n_planes = dmabuf->planes.size();
+            for (size_t i = 0; i < dmabuf->planes.size(); ++i) {
+                auto const& plane = dmabuf->planes[i];
+                frame.fds[i] = fcntl(dmabuf->objects[plane.object_index].fd(), F_DUPFD_CLOEXEC, 3);
+                frame.offsets[i] = plane.offset;
+                frame.strides[i] = plane.pitch;
+            }
+        } else {
+            held.bitmap = shown->shared_image_buffer->bitmap_if_present();
+            if (!held.bitmap)
+                return;
+            frame.width = min(frame.width, held.bitmap->width());
+            frame.height = min(frame.height, held.bitmap->height());
+            frame.stride = static_cast<i32>(held.bitmap->pitch());
+            frame.pixels = held.bitmap->scanline_u8(0);
+        }
+        frame.token = s_next_token++;
+        held_frames().set(frame.token, move(held));
+        s_on_frame(&frame);
+    }
+
+    void done_reading(u64 token)
+    {
+        auto taken = held_frames().take(token);
+        if (!taken.has_value() || !taken->release_when_done)
+            return;
+        release_or_defer(taken->page_id, taken->bitmap_id);
+    }
+
+    // ^HubClient: input
+    virtual void view_finish_handling_key_event(u64 id, u64 input_id, Web::KeyEvent event) override
+    {
+        if (event.type == Web::KeyEvent::Type::KeyDown)
+            Event(GB_EVENT_KEY_UNHANDLED, id).id(input_id).send();
+    }
+
+    // ^HubClient: dialogs
+    virtual void view_request_alert(u64 id, Utf16String message) override { Event(GB_EVENT_ALERT, id).s1(narrow(message)).send(); }
+    virtual void view_request_confirm(u64 id, Utf16String message) override { Event(GB_EVENT_CONFIRM, id).s1(narrow(message)).send(); }
+    virtual void view_request_prompt(u64 id, Utf16String message, Utf16String value) override { Event(GB_EVENT_PROMPT, id).s1(narrow(message)).s2(narrow(value)).send(); }
+    virtual void view_request_accept_dialog(u64 id) override { Event(GB_EVENT_DISMISS_DIALOG, id).nums(1).send(); }
+    virtual void view_request_dismiss_dialog(u64 id) override { Event(GB_EVENT_DISMISS_DIALOG, id).nums(0).send(); }
+    virtual void view_request_before_unload(u64 id, u64 answer, String) override { Event(GB_EVENT_BEFORE_UNLOAD, id).id(answer).send(); }
+    virtual void view_request_external_url_confirmation(u64 id, u64 answer, URL::URL url, URL::Origin, String application) override
+    {
+        Event(GB_EVENT_EXTERNAL_URL, id).id(answer).s1(url.serialize().to_byte_string()).s2(application.to_byte_string()).send();
+    }
+    virtual void view_request_permission(u64 id, u64 answer, WebView::PermissionPromptRequest request) override
+    {
+        async_view_did_show_permission_prompt(id, request);
+        Event(GB_EVENT_PERMISSION, id).id(answer).nums(to_underlying(request.name)).s1(request.top_level_origin.serialize().to_byte_string()).send();
+    }
+    virtual void view_cancel_permission_prompt(u64 id, WebView::PermissionPromptRequest) override { Event(GB_EVENT_CANCEL_PERMISSION, id).send(); }
+    virtual void view_request_paste_confirmation(u64 id, u64 answer) override { Event(GB_EVENT_PASTE_CONFIRM, id).id(answer).send(); }
+    virtual void view_request_authentication(u64 id, u64 request, URL::URL url, bool) override { Event(GB_EVENT_AUTH, id).id(request).s1(url.serialize().to_byte_string()).send(); }
+    virtual void view_cancel_authentication_request(u64 id, u64 request) override { Event(GB_EVENT_CANCEL_AUTH, id).id(request).send(); }
+    virtual void view_request_color_picker(u64 id, Color color) override { Event(GB_EVENT_COLOR_PICKER, id).nums(color.value()).send(); }
+    virtual void view_request_date_picker(u64 id, Utf16String type, Utf16String value, Utf16String, Utf16String) override
+    {
+        Event(GB_EVENT_DATE_PICKER, id).s1(narrow(type)).s2(narrow(value)).send();
+    }
+    virtual void view_request_file_picker(u64 id, Web::HTML::FileFilter filter, Web::HTML::AllowMultipleFiles multiple) override
+    {
+        StringBuilder text;
+        for (auto const& entry : filter.filters) {
+            entry.visit(
+                [&](Web::HTML::FileFilter::FileType type) {
+                    using enum Web::HTML::FileFilter::FileType;
+                    text.append(type == Audio ? "audio/*"sv : type == Image ? "image/*"sv : "video/*"sv);
+                },
+                [&](Web::HTML::FileFilter::MimeType const& mime) { text.append(narrow(mime.value)); },
+                [&](Web::HTML::FileFilter::Extension const& extension) { text.appendff(".{}", narrow(extension.value)); });
+            text.append('\n');
+        }
+        Event(GB_EVENT_FILE_PICKER, id).nums(multiple == Web::HTML::AllowMultipleFiles::Yes).s1(text.to_byte_string()).send();
+    }
+    virtual void view_request_select_dropdown(u64 id, u64 request, Gfx::IntRect rect, float, Vector<Web::HTML::SelectItem> items) override
+    {
+        JsonArray list;
+        for (auto const& item : items) {
+            item.visit(
+                [&](Web::HTML::SelectItemOption const& option) { list.must_append(option_json(option)); },
+                [&](Web::HTML::SelectItemOptionGroup const& group) {
+                    JsonObject object;
+                    JsonArray children;
+                    for (auto const& option : group.items)
+                        children.must_append(option_json(option));
+                    object.set("group"sv, MUST(String::from_byte_string(narrow(group.label))));
+                    object.set("items"sv, move(children));
+                    list.must_append(move(object));
+                },
+                [&](Web::HTML::SelectItemSeparator const&) { list.must_append(JsonObject {}); },
+                [&](Web::HTML::DataListSuggestion const& suggestion) {
+                    JsonObject object;
+                    auto const& label = suggestion.label.is_empty() ? suggestion.value : suggestion.label;
+                    object.set("id"sv, suggestion.id);
+                    object.set("label"sv, MUST(String::from_byte_string(narrow(label))));
+                    object.set("selected"sv, suggestion.highlighted);
+                    list.must_append(move(object));
+                });
+        }
+        Event(GB_EVENT_SELECT, id).id(request).nums(rect.x(), rect.y(), rect.width(), rect.height()).s1(list.serialized().to_byte_string()).send();
+    }
+    virtual void view_close_select_dropdown(u64 id) override { Event(GB_EVENT_CLOSE_SELECT, id).send(); }
+    virtual void view_request_context_menu(u64 id, WebView::ContextMenuRequest request) override
+    {
+        auto* view = find(id);
+        if (!view)
+            return;
+        Event event(GB_EVENT_CONTEXT_MENU, id);
+        i64 flags = 0;
+        flags |= request.is_editable ? GB_MENU_EDITABLE : 0;
+        flags |= request.image_can_be_copied ? GB_MENU_IMAGE_COPY : 0;
+        flags |= request.can_inspect_element ? GB_MENU_INSPECT : 0;
+        flags |= view->state.can_undo ? GB_MENU_CAN_UNDO : 0;
+        flags |= view->state.can_redo ? GB_MENU_CAN_REDO : 0;
+        if (request.link_navigation.has_value()) {
+            flags |= GB_MENU_LINK;
+            event.s1(WebView::url_text_to_copy(request.link_navigation->url));
+        }
+        if (request.kind == WebView::ContextMenuKind::Image && request.navigation.has_value()) {
+            flags |= GB_MENU_IMAGE;
+            event.s2(request.navigation->url.serialize().to_byte_string());
+        } else if (request.media.has_value() && request.media->media_url.has_value()) {
+            flags |= GB_MENU_MEDIA;
+            event.s2(request.media->media_url->serialize().to_byte_string());
+        }
+        if (request.selected_text.has_value())
+            event.s3(request.selected_text->to_byte_string());
+        view->menu_link = move(request.link_navigation);
+        event.nums(request.widget_position.x(), request.widget_position.y(), flags).send();
+    }
+    // What GoBird has no interface for is declined, so that the page is not left waiting.
+    virtual void view_request_passkey_choice(u64 id, u64 answer, WebView::PasskeyChoiceKind, String, Vector<Utf16String>) override { async_view_answer_passkey_choice(id, answer, {}); }
+    virtual void view_request_security_key_prompt(u64 id, u64 answer, WebView::SecurityKeyPromptKind, String, ByteBuffer) override { async_view_answer(id, answer, false); }
+    virtual void view_request_pin(u64 id, u64 answer, WebView::PinPromptReason, String) override { async_view_answer_pin(id, answer, {}); }
+    virtual void extension_install_prompt(Hub::ExtensionInstallPrompt prompt) override { async_answer_extension_install(prompt.request_id, false); }
+    virtual void extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) override { async_answer_extension_permission_prompt(prompt.request_id, false); }
+    virtual void window_request(WebView::WindowRequest request) override { async_window_request_done(request.id, "Not supported"_string, {}); }
+    virtual void extension_history_search(WebView::ExtensionHistorySearch search) override { async_extension_history_search_done(search.id, {}); }
+    virtual void extension_bookmarks_read(u64 request) override { async_extension_bookmarks_read(request, "[]"_string); }
+    virtual void extension_sessions_request(u64 request, bool restore, Optional<u64>) override
+    {
+        if (restore)
+            async_extension_closed_tab_restored(request, "Not supported"_string, 0);
+        else
+            async_extension_closed_tabs_read(request, "[]"_string);
+    }
+    virtual void external_url_resolve_handler(u64 request, URL::URL url) override
+    {
+        auto handled = first_is_one_of(url.scheme(), "mailto"sv, "tel"sv, "magnet"sv, "sms"sv, "xmpp"sv);
+        if (handled)
+            m_external_urls.set(request, url);
+        async_external_url_handler_resolved(request, handled ? Optional<u64> { request } : Optional<u64> {}, "another app"_string, false);
+    }
+    virtual void external_url_launch(u64, u64 request, URL::URL url) override
+    {
+        GError* error = nullptr;
+        auto launched = g_app_info_launch_default_for_uri(url.serialize().to_byte_string().characters(), nullptr, &error);
+        g_clear_error(&error);
+        async_external_url_launched(request, launched);
+    }
+    virtual void external_url_release_handler(u64 handler) override { m_external_urls.remove(handler); }
+    virtual void capture_request_authorization(WebView::CaptureDevice device) override { async_capture_authorization_changed(device, WebView::CaptureAuthorization::Authorized); }
+    virtual void default_browser_make_default() override { async_default_browser_make_default_finished(true, {}); }
+
+    // ^HubClient: downloads
+    void report_download(Hub::DownloadState const& download)
+    {
+        Event event(GB_EVENT_DOWNLOAD);
+        event.id(download.id)
+            .nums(to_underlying(download.status), static_cast<i64>(download.downloaded_size), download.total_size.has_value() ? static_cast<i64>(*download.total_size) : -1, download.is_private == WebView::IsPrivate::Yes)
+            .s1(download.url.serialize().to_byte_string())
+            .s2(download.destination);
+        if (download.error.has_value())
+            event.s3(download.error->to_byte_string());
+        event.send();
+    }
+    virtual void download_added(Hub::DownloadState download) override { report_download(download); }
+    virtual void download_updated(Hub::DownloadState download) override { report_download(download); }
+    virtual void download_removed(u64 id, WebView::IsPrivate) override { Event(GB_EVENT_DOWNLOAD_REMOVED).id(id).send(); }
+    virtual void app_ask_user_for_download_path(u64 request, ByteString file) override { Event(GB_EVENT_DOWNLOAD_PATH).id(request).s1(move(file)).send(); }
+
+    // ^HubClient: the application
+    virtual void app_set_clipboard_text(String text, WebView::Application::ClipboardType type) override
+    {
+        Event(GB_EVENT_SET_CLIPBOARD).nums(type == WebView::Application::ClipboardType::Selection).s1(text.to_byte_string()).send();
+    }
+    virtual void app_insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override
+    {
+        auto& parts = item.system_clipboard_representations;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            auto const* bytes = parts[i].data.get_pointer<ByteString>();
+            Event event(GB_EVENT_SET_CLIPBOARD_ITEM);
+            event.s1(parts[i].name.to_byte_string()).nums(bytes ? static_cast<i64>(bytes->length()) : 0, i == 0, i + 1 == parts.size());
+            event.event.data = bytes ? reinterpret_cast<u8 const*>(bytes->characters()) : nullptr;
+            event.send();
+        }
+    }
+    virtual void app_read_clipboard_text(u64 request, WebView::Application::ClipboardType type) override
+    {
+        Event(GB_EVENT_READ_CLIPBOARD).id(request).nums(type == WebView::Application::ClipboardType::Selection, 0).send();
+    }
+    virtual void app_read_clipboard_item(u64 request) override { Event(GB_EVENT_READ_CLIPBOARD).id(request).nums(0, 1).send(); }
+    virtual void app_display_error_dialog(String message) override { Event(GB_EVENT_ERROR).s1(message.to_byte_string()).send(); }
+    virtual void app_quit_for_signal() override { Event(GB_EVENT_QUIT).send(); }
+    virtual void settings_changed(ByteString json, u64 last_change) override
+    {
+        settings_json = move(json);
+        Event(GB_EVENT_SETTINGS).id(last_change).s1(settings_json).send();
+    }
+    virtual void notification_show(u64 id, u64, Optional<u64>, Web::NotificationsAPI::NotificationData data, String, Optional<Gfx::ShareableBitmap>) override
+    {
+        Event(GB_EVENT_NOTIFICATION).id(id).s1(narrow(data.title)).s2(narrow(data.body)).send();
+    }
+    virtual void notification_close(u64 id) override { Event(GB_EVENT_NOTIFICATION_CLOSE).id(id).send(); }
+    virtual void request_finished(u64 id, bool, Optional<u32>, Vector<HTTP::Header>, ByteString body) override { Event(GB_EVENT_SEARCH_SUGGESTIONS).id(id).s1(move(body)).send(); }
+
+private:
+    HashMap<u64, URL::URL> m_external_urls;
+};
+
+ByteString s_proxy;
+
+// The engine takes its proxy from the environment, and only when it starts.
+Vector<ByteString> environment_with_proxy()
+{
+    Vector<ByteString> environment;
+    for (auto** entry = environ; *entry; ++entry) {
+        ByteString variable { *entry };
+        auto name = variable.view().substring_view(0, variable.find('=').value_or(variable.length()));
+        if (!name.ends_with("_proxy"sv, CaseSensitivity::CaseInsensitive))
+            environment.append(move(variable));
+    }
+    environment.append(ByteString::formatted("all_proxy={}", s_proxy));
+    environment.append("no_proxy=localhost,127.0.0.1,::1"sv);
+    return environment;
+}
+
+ErrorOr<int> start(char const* profile_path)
+{
+    IPC::MessageBuffer buffer;
+    IPC::Encoder encoder { buffer };
+    TRY(encoder.encode(ui_info()));
+
+    Vector<ByteString> arguments;
+    arguments.append(ByteString::formatted("--profile-path={}", profile_path));
+    if (auto const* extra = getenv("GOBIRD_ENGINE_ARGS")) {
+        for (auto part : StringView { extra, strlen(extra) }.split_view(' '))
+            arguments.append(part);
+    }
+    arguments.append(ByteString::formatted("--ui-info={}", encode_hex(buffer.data().span())));
+    arguments.append(ByteString::formatted("--ui-pid={}", getpid()));
+
+    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    Core::ProcessSpawnOptions options {
+        .name = "ladybird-hub"sv,
+        .executable = ByteString::formatted("{}/libexec/ladybird-hub", s_engine_root),
+        .arguments = arguments,
+    };
+    if (!s_proxy.is_empty())
+        options.environment = environment_with_proxy();
+    options.inherited_handles.append({ "ipc"sv, sockets[1] });
+    auto process = TRY(Core::Process::spawn(options));
+    sockets[1].close();
+
+    s_connection = adopt_ref(*new Connection(TRY(IPC::Transport::adopt_socket(move(sockets[0])))));
+    s_hub = s_connection.ptr();
+    auto state = s_hub->try_initialize();
+    if (state.is_error()) {
+        s_hub = nullptr;
+        s_connection = nullptr;
+        auto status = TRY(process.wait_for_termination());
+        warnln("GoBird: the engine ended with status {}", status);
+        return status == 0 ? 1 : -1;
+    }
+    auto initial = state.release_value();
+    s_hub->initialized = true;
+    s_hub->settings_json = move(initial.settings_json);
+    s_hub->downloads = move(initial.downloads);
+    return 0;
+}
+
+Web::UIEvents::KeyCode key_code(u32 keyval)
+{
+    using enum Web::UIEvents::KeyCode;
+    switch (keyval) {
+    case GDK_KEY_BackSpace: return Key_Backspace;
+    case GDK_KEY_Tab: case GDK_KEY_ISO_Left_Tab: case GDK_KEY_KP_Tab: return Key_Tab;
+    case GDK_KEY_Return: case GDK_KEY_KP_Enter: case GDK_KEY_ISO_Enter: return Key_Return;
+    case GDK_KEY_Escape: return Key_Escape;
+    case GDK_KEY_Delete: case GDK_KEY_KP_Delete: return Key_Delete;
+    case GDK_KEY_Insert: case GDK_KEY_KP_Insert: return Key_Insert;
+    case GDK_KEY_Home: case GDK_KEY_KP_Home: return Key_Home;
+    case GDK_KEY_End: case GDK_KEY_KP_End: return Key_End;
+    case GDK_KEY_Page_Up: case GDK_KEY_KP_Page_Up: return Key_PageUp;
+    case GDK_KEY_Page_Down: case GDK_KEY_KP_Page_Down: return Key_PageDown;
+    case GDK_KEY_Left: case GDK_KEY_KP_Left: return Key_Left;
+    case GDK_KEY_Right: case GDK_KEY_KP_Right: return Key_Right;
+    case GDK_KEY_Up: case GDK_KEY_KP_Up: return Key_Up;
+    case GDK_KEY_Down: case GDK_KEY_KP_Down: return Key_Down;
+    case GDK_KEY_Shift_L: return Key_LeftShift;
+    case GDK_KEY_Shift_R: return Key_RightShift;
+    case GDK_KEY_Control_L: return Key_LeftControl;
+    case GDK_KEY_Control_R: return Key_RightControl;
+    case GDK_KEY_Alt_L: return Key_LeftAlt;
+    case GDK_KEY_Alt_R: return Key_RightAlt;
+    case GDK_KEY_ISO_Level3_Shift: return Key_AltGr;
+    case GDK_KEY_Super_L: return Key_LeftSuper;
+    case GDK_KEY_Super_R: return Key_RightSuper;
+    case GDK_KEY_Caps_Lock: return Key_CapsLock;
+    case GDK_KEY_Num_Lock: return Key_NumLock;
+    case GDK_KEY_Scroll_Lock: return Key_ScrollLock;
+    case GDK_KEY_Pause: return Key_PauseBreak;
+    case GDK_KEY_Print: return Key_PrintScreen;
+    case GDK_KEY_Menu: return Key_Menu;
+    default: break;
+    }
+    if (keyval >= GDK_KEY_F1 && keyval <= GDK_KEY_F12)
+        return static_cast<Web::UIEvents::KeyCode>(Key_F1 + (keyval - GDK_KEY_F1));
+    if (auto code_point = gdk_keyval_to_unicode(keyval))
+        return Web::UIEvents::code_point_to_key_code(code_point);
+    return Key_Invalid;
+}
+
+Web::UIEvents::KeyModifier key_modifiers(u32 modifiers) { return static_cast<Web::UIEvents::KeyModifier>(modifiers & 0xf); }
+
+}
+
+int gb_init(char const* engine_root, char const* profile_path, bool dark, GbEventCallback on_event, GbFrameCallback on_frame)
+{
+    s_on_event = on_event;
+    s_on_frame = on_frame;
+    s_engine_root = str(engine_root);
+    s_dark = s_websites_dark = dark;
+    signal(SIGPIPE, SIG_IGN);
+    Core::EventLoopManager::install(*new GLibEventLoopManager);
+    (void)Core::EventLoop::initialize_for_current_thread();
+    auto result = start(profile_path);
+    if (result.is_error()) {
+        warnln("GoBird: cannot start the engine: {}", result.error());
+        return -1;
+    }
+    return result.value();
+}
+
+void gb_shutdown()
+{
+    if (!s_connection)
+        return;
+    s_connection->initialized = false;
+    views().clear();
+    s_connection->transport().close();
+    s_hub = nullptr;
+    s_connection = nullptr;
+}
+
+#define HUB_OR_RETURN(...) \
+    if (!s_hub)            \
+    return __VA_ARGS__
+
+void gb_ui_started()
+{
+    HUB_OR_RETURN();
+    s_hub->async_ui_did_start();
+    for (auto const& download : exchange(s_hub->downloads, {}))
+        s_hub->report_download(download);
+}
+void gb_set_proxy(char const* address) { s_proxy = { address, strlen(address) }; }
+void gb_set_screen(int32_t width, int32_t height) { s_screen = { width, height }; }
+void gb_set_dark(bool interface_dark, bool websites_dark)
+{
+    s_dark = interface_dark;
+    s_websites_dark = websites_dark;
+    HUB_OR_RETURN();
+    s_hub->async_ui_info_changed(ui_info());
+    auto theme = system_theme();
+    for (auto const& [id, view] : views()) {
+        s_hub->async_view_set_page_background_color_to_system_canvas(id, websites_dark);
+        s_hub->async_view_set_system_theme(id, theme);
+        s_hub->async_view_update_interface_color_scheme(id);
+    }
+}
+void gb_set_accept_dmabuf(bool accept)
+{
+    s_accept_dmabuf = accept;
+    HUB_OR_RETURN();
+    for (auto const& [id, view] : views())
+        s_hub->async_view_set_presents_from_cpu_memory(id, !accept);
+}
+void gb_set_dmabuf_modifiers(uint64_t const* modifiers, size_t count)
+{
+    dmabuf_modifiers().clear();
+    for (size_t i = 0; i < count; ++i)
+        dmabuf_modifiers().append(modifiers[i]);
+}
+uint64_t gb_update_settings(char const* json)
+{
+    HUB_OR_RETURN(0);
+    auto change = s_hub->next_settings_change++;
+    s_hub->async_update_settings(change, str(json));
+    return change;
+}
+char* gb_settings_json() { return strdup(s_hub ? s_hub->settings_json.characters() : "{}"); }
+void gb_string_free(char* text) { free(text); }
+
+char* gb_url_from_input(char const* text)
+{
+    auto url = WebView::sanitize_url(StringView { text, strlen(text) });
+    return url.has_value() ? strdup(url->serialize().to_byte_string().characters()) : nullptr;
+}
+char* gb_url_for_display(char const* text)
+{
+    auto url = parse(text);
+    return strdup(url.has_value() ? WebView::url_for_display(*url).to_byte_string().characters() : text);
+}
+
+char* gb_registrable_domain(char const* text)
+{
+    auto url = parse(text);
+    if (!url.has_value() || !url->host().has_value())
+        return nullptr;
+    auto domain = url->host()->registrable_domain();
+    return domain.has_value() ? strdup(domain->to_byte_string().characters()) : nullptr;
+}
+
+uint64_t gb_view_new(bool is_private, double scale, uint64_t page_host)
+{
+    HUB_OR_RETURN(0);
+    return s_hub->open_view(is_private, scale, page_host ? Optional<u64> { page_host } : Optional<u64> {});
+}
+void gb_reset_private_session()
+{
+    HUB_OR_RETURN();
+    s_hub->async_reset_private_browsing_session();
+}
+void gb_view_destroy(uint64_t id)
+{
+    HUB_OR_RETURN();
+    if (views().remove(id))
+        s_hub->async_destroy_view(id);
+}
+void gb_view_refresh(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->report_state(id);
+}
+void gb_view_load(uint64_t id, char const* text)
+{
+    HUB_OR_RETURN();
+    if (auto url = parse(text); url.has_value())
+        s_hub->async_view_load(id, *url, Web::Bindings::NavigationHistoryBehavior::Auto);
+}
+void gb_view_load_html(uint64_t id, char const* html)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_load_html(id, str(html));
+}
+void gb_view_reload(uint64_t id, bool bypass)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_reload(id, bypass ? WebView::BypassCache::Yes : WebView::BypassCache::No);
+}
+void gb_view_stop(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_stop_loading(id);
+}
+void gb_view_go(uint64_t id, int32_t delta)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_traverse_the_history_by_delta(id, delta);
+}
+void gb_view_set_viewport(uint64_t id, int32_t width, int32_t height, double scale)
+{
+    HUB_OR_RETURN();
+    if (auto* view = find(id))
+        view->scale = scale;
+    s_hub->async_view_set_viewport(id, { width, height }, scale);
+    s_hub->async_view_set_window_size(id, { static_cast<int>(width / scale), static_cast<int>(height / scale) });
+}
+void gb_view_set_frame_rate(uint64_t id, double frames_per_second)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_display_metadata(id, {}, frames_per_second, {});
+}
+void gb_view_set_visible(uint64_t id, bool visible)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_system_visibility_state(id, visible ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
+    s_hub->async_view_set_current_tab_of_window(id, visible);
+}
+void gb_view_set_focus(uint64_t id, bool focused)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_has_system_focus(id, focused);
+}
+void gb_view_set_fullscreen(uint64_t id, bool on)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_is_fullscreen(id, on ? Web::ViewportIsFullscreen::Yes : Web::ViewportIsFullscreen::No);
+}
+void gb_view_exit_fullscreen(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_exit_fullscreen(id);
+}
+void gb_view_zoom(uint64_t id, int32_t direction)
+{
+    HUB_OR_RETURN();
+    if (direction > 0)
+        s_hub->async_view_zoom_in(id);
+    else if (direction < 0)
+        s_hub->async_view_zoom_out(id);
+    else
+        s_hub->async_view_reset_zoom(id);
+}
+void gb_view_toggle_mute(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_toggle_page_mute_state(id);
+}
+void gb_view_request_close(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_request_close(id);
+}
+void gb_active_view_changed(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_active_view_changed(id ? Optional<u64> { id } : Optional<u64> {});
+}
+
+void gb_view_edit(uint64_t id, GbEdit edit)
+{
+    HUB_OR_RETURN();
+    switch (edit) {
+    case GB_EDIT_UNDO: return s_hub->async_view_undo(id);
+    case GB_EDIT_REDO: return s_hub->async_view_redo(id);
+    case GB_EDIT_CUT: return s_hub->async_view_cut_selection(id);
+    case GB_EDIT_COPY: return s_hub->async_view_copy_selection(id);
+    case GB_EDIT_PASTE: return s_hub->async_view_paste(id, Web::Clipboard::PasteMode::AllMimeTypes);
+    case GB_EDIT_PASTE_PLAIN: return s_hub->async_view_paste(id, Web::Clipboard::PasteMode::PlainTextOnly);
+    case GB_EDIT_SELECT_ALL: return s_hub->async_view_select_all(id);
+    case GB_EDIT_COPY_IMAGE: return s_hub->async_view_copy_context_menu_image(id);
+    case GB_EDIT_INSPECT: return s_hub->async_view_inspect_context_menu_element(id);
+    case GB_EDIT_VIEW_SOURCE: return s_hub->async_view_get_source(id);
+    case GB_EDIT_SCREENSHOT: return s_hub->async_view_take_and_save_screenshot(id, WebView::ViewImplementation::ScreenshotType::Full);
+    }
+}
+void gb_view_open_menu_link(uint64_t id, int32_t where)
+{
+    HUB_OR_RETURN();
+    auto* view = find(id);
+    if (!view || !view->menu_link.has_value())
+        return;
+    auto navigation = view->menu_link.release_value();
+    if (where == 0)
+        s_hub->async_view_open_navigation_in_new_tab(id, move(navigation), Web::HTML::ActivateTab::No);
+    else
+        s_hub->async_view_open_navigation_in_new_window(id, move(navigation), where == 2 || view->is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No);
+}
+void gb_view_download(uint64_t id, char const* text)
+{
+    HUB_OR_RETURN();
+    if (auto url = parse(text); url.has_value())
+        s_hub->async_view_download_url(id, *url, true, {});
+}
+void gb_view_find(uint64_t id, char const* text, bool match_case)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_find_in_page(id, utf16(text), match_case ? CaseSensitivity::CaseSensitive : CaseSensitivity::CaseInsensitive);
+}
+void gb_view_find_step(uint64_t id, int32_t direction)
+{
+    HUB_OR_RETURN();
+    if (direction < 0)
+        s_hub->async_view_find_in_page_previous_match(id);
+    else
+        s_hub->async_view_find_in_page_next_match(id);
+}
+void gb_view_find_end(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_find_in_page_end(id);
+}
+
+static u64 s_next_input_id = 1ull << 32;
+
+void gb_view_mouse(uint64_t id, int32_t type, double x, double y, uint32_t button, uint32_t buttons, uint32_t modifiers, int32_t clicks)
+{
+    HUB_OR_RETURN();
+    static constexpr Web::MouseEvent::Type types[] = { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp, Web::MouseEvent::Type::MouseMove, Web::MouseEvent::Type::MouseLeave };
+    Web::MouseEvent event {};
+    event.type = types[type & 3];
+    event.position = { static_cast<int>(x), static_cast<int>(y) };
+    event.screen_position = event.position;
+    event.button = static_cast<Web::UIEvents::MouseButton>(button);
+    event.buttons = static_cast<Web::UIEvents::MouseButton>(buttons);
+    event.modifiers = key_modifiers(modifiers);
+    event.click_count = clicks;
+    s_hub->async_view_enqueue_mouse_event(id, s_next_input_id++, event);
+}
+void gb_view_scroll(uint64_t id, double x, double y, double dx, double dy, bool precise, int32_t phase, uint32_t modifiers)
+{
+    HUB_OR_RETURN();
+    Web::MouseEvent event {};
+    event.type = Web::MouseEvent::Type::MouseWheel;
+    event.position = { static_cast<int>(x), static_cast<int>(y) };
+    event.screen_position = event.position;
+    event.modifiers = key_modifiers(modifiers);
+    event.wheel_delta_x = dx;
+    event.wheel_delta_y = dy;
+    event.wheel_delta_precision = precise ? Web::WheelDeltaPrecision::Precise : Web::WheelDeltaPrecision::Discrete;
+    event.wheel_tick_120ths_x = Web::wheel_tick_120ths_from_pixel_delta(dx, event.wheel_delta_precision);
+    event.wheel_tick_120ths_y = Web::wheel_tick_120ths_from_pixel_delta(dy, event.wheel_delta_precision);
+    event.scroll_gesture_phase = static_cast<Web::ScrollGesturePhase>(phase);
+    s_hub->async_view_enqueue_mouse_event(id, s_next_input_id++, event);
+}
+void gb_view_pinch(uint64_t id, double x, double y, double scale_delta, bool continues)
+{
+    HUB_OR_RETURN();
+    Web::PinchEvent event {};
+    event.position = { static_cast<int>(x), static_cast<int>(y) };
+    event.scale_delta = scale_delta;
+    event.continues_gesture = continues;
+    s_hub->async_view_enqueue_pinch_event(id, event);
+}
+void gb_view_key(uint64_t id, uint64_t input_id, bool down, uint32_t keyval, uint32_t keycode, uint32_t unmodified, uint32_t modifiers, bool repeat)
+{
+    HUB_OR_RETURN();
+    Web::KeyEvent event {};
+    event.type = down ? Web::KeyEvent::Type::KeyDown : Web::KeyEvent::Type::KeyUp;
+    event.key = key_code(keyval);
+    event.modifiers = key_modifiers(modifiers);
+    event.code_point = event.key == Web::UIEvents::Key_Return ? '\n' : gdk_keyval_to_unicode(keyval);
+    event.repeat = repeat;
+    event.should_insert_text = down && event.code_point != 0 && !(modifiers & 0b1010) && event.key != Web::UIEvents::Key_Tab;
+    if (keycode >= 8)
+        event.physical_key = Web::UIEvents::physical_key_from_scan_code(keycode - 8);
+    event.unmodified_key = key_code(unmodified);
+    s_hub->async_view_enqueue_key_event(id, input_id, event);
+}
+void gb_view_ime_commit(uint64_t id, char const* text)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_commit_text_from_input_method(id, utf16(text), 0, 0);
+}
+void gb_view_ime_preedit(uint64_t id, char const* text)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_marked_text_from_input_method(id, utf16(text));
+}
+
+void gb_answer_alert(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_alert_closed(id);
+}
+void gb_answer_confirm(uint64_t id, bool accepted)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_confirm_closed(id, accepted);
+}
+void gb_answer_prompt(uint64_t id, char const* text)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_prompt_closed(id, text ? Optional<Utf16String> { utf16(text) } : Optional<Utf16String> {});
+}
+void gb_answer_yes_no(uint64_t id, uint64_t answer, bool yes)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_answer(id, answer, yes);
+}
+void gb_answer_permission(uint64_t id, uint64_t answer, int32_t outcome)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_answer_permission_request(id, answer, static_cast<Web::Permissions::PromptOutcome>(outcome));
+}
+void gb_answer_auth(uint64_t id, uint64_t request, char const* user, char const* password)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_authentication_closed(id, request, user ? Optional<Utf16String> { utf16(user) } : Optional<Utf16String> {}, utf16(password));
+}
+void gb_answer_files(uint64_t id, char const* const* paths, size_t count)
+{
+    HUB_OR_RETURN();
+    Vector<Web::HTML::SelectedFile> files;
+    for (size_t i = 0; i < count; ++i) {
+        auto file = WebView::create_selected_file(str(paths[i]));
+        if (file.is_error())
+            warnln("GoBird: cannot open {}: {}", paths[i], file.error());
+        else
+            files.append(file.release_value());
+    }
+    s_hub->async_view_file_picker_closed(id, move(files));
+}
+void gb_answer_color(uint64_t id, bool picked, uint32_t argb)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_color_picker_update(id, picked ? Optional<Color> { Color::from_bgra(argb) } : Optional<Color> {}, Web::HTML::ColorPickerUpdateState::Closed);
+}
+void gb_answer_date(uint64_t id, char const* value)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_date_picker_closed(id, value ? Optional<Utf16String> { utf16(value) } : Optional<Utf16String> {});
+}
+void gb_answer_select(uint64_t id, uint64_t request, int64_t item)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_select_dropdown_closed(id, request, item < 0 ? Optional<u32> {} : Optional<u32> { static_cast<u32>(item) });
+}
+void gb_answer_download_path(uint64_t request, char const* path)
+{
+    HUB_OR_RETURN();
+    s_hub->async_answer_download_path(request, path ? Optional<ByteString> { str(path) } : Optional<ByteString> {});
+}
+void gb_answer_clipboard_text(uint64_t request, char const* text)
+{
+    HUB_OR_RETURN();
+    s_hub->async_answer_clipboard_text(request, utf16(text));
+}
+void gb_answer_clipboard_item(uint64_t request, char const* const* types, uint8_t const* const* data, size_t const* sizes, size_t count)
+{
+    HUB_OR_RETURN();
+    Web::Clipboard::SystemClipboardItem item;
+    for (size_t i = 0; i < count; ++i)
+        item.system_clipboard_representations.append({ utf8(types[i]), ByteString { reinterpret_cast<char const*>(data[i]), sizes[i] } });
+    s_hub->async_answer_clipboard_item(request, item);
+}
+void gb_notification_result(uint64_t id, int32_t what)
+{
+    HUB_OR_RETURN();
+    if (what == 0)
+        s_hub->async_notification_shown(id);
+    else if (what == 1)
+        s_hub->async_notification_clicked(id);
+    else
+        s_hub->async_notification_closed(id, true);
+}
+void gb_download_control(uint64_t id, int32_t what)
+{
+    HUB_OR_RETURN();
+    switch (what) {
+    case GB_DOWNLOAD_CANCEL: return s_hub->async_cancel_download(id);
+    case GB_DOWNLOAD_PAUSE: return s_hub->async_pause_download(id);
+    case GB_DOWNLOAD_RESUME: return s_hub->async_resume_download(id);
+    case GB_DOWNLOAD_RETRY: return s_hub->async_retry_download(id);
+    case GB_DOWNLOAD_REMOVE: return s_hub->async_remove_inactive_download(id);
+    }
+}
+void gb_fetch_suggestions(uint64_t id, char const* engine, char const* query, bool is_private)
+{
+    HUB_OR_RETURN();
+    s_hub->async_fetch_search_suggestions(id, utf8(engine), utf8(query), is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No);
+}
+void gb_frame_release(uint64_t token)
+{
+    if (s_hub)
+        s_hub->done_reading(token);
+    else
+        held_frames().remove(token);
+}

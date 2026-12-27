@@ -1,0 +1,37 @@
+wait 6
+key ctrl+comma
+wait 0.8
+move 600 600
+scroll 8
+wait 1
+click 828 316
+wait 0.6
+click 560 372
+text ftp://nope
+key Return
+wait 0.6
+shot invalid
+key ctrl+a
+text 127.0.0.1:PORT
+key Return
+wait 0.8
+shot restart
+sh cat $OUT/data/settings.json
+click 726 737
+wait 5
+shot restarted
+key ctrl+l
+wait 0.3
+text http://some.site.test/second.html
+key Return
+wait 2
+shot proxied
+key ctrl+comma
+wait 0.8
+move 600 600
+scroll 8
+wait 1
+click 828 316
+wait 0.8
+shot off
+sh grep -c '"use-proxy": false' $OUT/data/settings.json

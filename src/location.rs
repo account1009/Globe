@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The address bar in the middle of the header bar. It shows the site between the site menu and the reload button, and
+//! turns into a text entry with suggestions below it once it is clicked.
+use crate::{app, engine, shortcuts, store, tab::Tab};
+use gtk::{gdk, gio, glib, pango, prelude::*};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
+
+const PLACEHOLDER: &str = "Search for websites, bookmarks, and open tabs";
+
+#[derive(Clone)]
+enum Target {
+    Url(String),
+    Tab(Tab),
+}
+#[derive(Clone)]
+struct Suggestion {
+    target: Target,
+    /// What the entry shows while the suggestion is selected.
+    text: String,
+}
+
+pub struct Inner {
+    pub root: gtk::Stack,
+    address: gtk::Label,
+    site_menu: gio::Menu,
+    site_menu_button: gtk::MenuButton,
+    zoom: gtk::Button,
+    reload: gtk::Button,
+    progress: gtk::ProgressBar,
+    entry: gtk::Entry,
+    popover: gtk::Popover,
+    list: gtk::ListBox,
+    suggestions: RefCell<Vec<Suggestion>>,
+    full_url: RefCell<String>,
+    /// What the user typed, without the completion that may follow it in the entry.
+    typed: RefCell<String>,
+    private: bool,
+    editing: Cell<bool>,
+    /// The entry is being changed by GoBird rather than by the user.
+    updating: Cell<bool>,
+    pulse: RefCell<Option<glib::SourceId>>,
+    /// Runs with the address, and whether it is for a new tab.
+    submit: RefCell<Option<Box<dyn Fn(String, bool)>>>,
+    cancel: RefCell<Option<Box<dyn Fn()>>>,
+}
+
+#[derive(Clone)]
+pub struct Location(Rc<Inner>);
+impl std::ops::Deref for Location {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+/// The menu of what can be done with the page, with the zoom level on top.
+fn site_menu_button(items: &gio::Menu) -> (gtk::MenuButton, gtk::Button) {
+    let menu = gio::Menu::new();
+    let zoom = gio::Menu::new();
+    let item = gio::MenuItem::new(None, None);
+    item.set_attribute_value("custom", Some(&"zoom".to_variant()));
+    zoom.append_item(&item);
+    menu.append_section(None, &zoom);
+    menu.append_section(None, items);
+    let popover = gtk::PopoverMenu::from_model(Some(&menu));
+    let part = |tooltip, action| gtk::Button::builder().tooltip_text(tooltip).action_name(action).build();
+    let (out, level, into) = (part("Zoom Out", "win.zoom-out"), part("Reset Zoom", "win.zoom-reset"), part("Zoom In", "win.zoom-in"));
+    out.set_icon_name("zoom-out-symbolic");
+    level.set_label("100%");
+    level.add_css_class("numeric");
+    into.set_icon_name("zoom-in-symbolic");
+    let controls = gtk::Box::builder().homogeneous(true).css_classes(["linked", "zoom-controls"]).build();
+    for part in [&out, &level, &into] {
+        controls.append(part);
+    }
+    popover.add_child(&controls, "zoom");
+    let button = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("Site Menu").popover(&popover).css_classes(["site-menu"]).build();
+    (button, level)
+}
+
+/// Whether a host is this computer, so that no network is involved.
+pub fn is_local(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
+}
+
+/// What the address bar shows for a page, and the part of it that stands out: the domain that somebody registered.
+fn describe(url: &str) -> (String, std::ops::Range<usize>) {
+    let uri = glib::Uri::parse(url, glib::UriFlags::PARSE_RELAXED).ok().filter(|uri| matches!(uri.scheme().as_str(), "http" | "https"));
+    let Some((uri, host)) = uri.and_then(|uri| uri.host().filter(|host| !host.is_empty()).map(|host| (uri, host))) else {
+        return (engine::url_for_display(url), 0..0);
+    };
+    // The engine decides how a host in another script is shown, since some imitate the names of others.
+    let shown = engine::url_for_display(&format!("{}://{}/", uri.scheme(), if host.contains(':') { format!("[{host}]") } else { host.to_string() }));
+    let shown = shown.split_once("://").map_or(shown.as_str(), |(_, rest)| rest).trim_end_matches('/').to_owned();
+    let warning = if uri.scheme() == "http" && !is_local(&host) { "Not Secure — " } else { "" };
+    let domain = engine::registrable_domain(url).filter(|domain| shown.ends_with(domain.as_str())).unwrap_or_else(|| shown.clone());
+    let port = if uri.port() > 0 { format!(":{}", uri.port()) } else { String::new() };
+    let end = warning.len() + shown.len();
+    (format!("{warning}{shown}{port}"), end - domain.len()..end)
+}
+
+fn without_scheme(url: &str) -> &str {
+    url.split_once("://").map_or(url, |(_, rest)| rest).trim_start_matches("www.")
+}
+
+impl Location {
+    pub fn new(private: bool) -> Self {
+        let address = gtk::Label::builder().ellipsize(pango::EllipsizeMode::End).build();
+        let open = gtk::Button::builder().child(&address).hexpand(true).tooltip_text("Edit Address").css_classes(["address"]).build();
+        let site_menu = gio::Menu::new();
+        let (site_menu_button, zoom) = site_menu_button(&site_menu);
+        let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Reload").action_name("win.reload").build();
+        let row = gtk::Box::builder().css_classes(["linked"]).build();
+        row.append(&site_menu_button);
+        row.append(&open);
+        row.append(&reload);
+        let progress = gtk::ProgressBar::builder().valign(gtk::Align::End).visible(false).can_target(false).pulse_step(0.08).css_classes(["osd"]).build();
+        let display = gtk::Overlay::builder().child(&row).build();
+        display.add_overlay(&progress);
+
+        let entry = gtk::Entry::builder().placeholder_text(PLACEHOLDER).hexpand(true).input_purpose(gtk::InputPurpose::Url)
+            .input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::NO_EMOJI).build();
+        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+        let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(400).child(&list).build();
+        let popover = gtk::Popover::builder().child(&scroller).autohide(false).has_arrow(false).position(gtk::PositionType::Bottom).css_classes(["menu", "suggestions"]).build();
+        popover.set_can_focus(false);
+        popover.set_parent(&entry);
+
+        let root = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).css_classes(["location"]).build();
+        root.add_named(&display, Some("display"));
+        root.add_named(&entry, Some("edit"));
+        let this = Location(Rc::new(Inner {
+            root, address, site_menu, site_menu_button, zoom, reload, progress, entry, popover, list, private,
+            suggestions: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
+            updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
+        }));
+        let weak = Rc::downgrade(&this.0);
+        open.connect_clicked(move |_| if let Some(this) = weak.upgrade().map(Location) { this.focus() });
+        this.connect();
+        this.show_address();
+        this
+    }
+
+    fn connect(&self) {
+        let weak = Rc::downgrade(&self.0);
+        let get = move || weak.upgrade().map(Location);
+
+        let actions = gio::SimpleActionGroup::new();
+        let paste = gio::SimpleAction::new("paste-and-go", None);
+        paste.connect_activate({ let get = get.clone(); move |_, _| if let Some(this) = get() {
+            glib::spawn_future_local(async move {
+                if let Ok(Some(text)) = this.entry.clipboard().read_text_future().await {
+                    this.go(&text.split_whitespace().collect::<Vec<_>>().join(" "), false);
+                }
+            });
+        } });
+        actions.add_action(&paste);
+        self.entry.insert_action_group("location", Some(&actions));
+        let menu = gio::Menu::new();
+        menu.append(Some("Paste and _Go"), Some("location.paste-and-go"));
+        self.entry.set_extra_menu(Some(&menu));
+
+        let duplicate = gtk::GestureClick::builder().button(gdk::BUTTON_MIDDLE).build();
+        // Otherwise the header bar takes the click as one on the title bar.
+        duplicate.connect_pressed(|gesture, _, _, _| { gesture.set_state(gtk::EventSequenceState::Claimed); });
+        duplicate.connect_released(|gesture, _, _, _| if let Some(button) = gesture.widget() {
+            let _ = button.activate_action("win.tab-duplicate", None);
+        });
+        self.reload.add_controller(duplicate);
+
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_leave({ let get = get.clone(); move |_| if let Some(this) = get() {
+            // While another window is in front, this one keeps its focus and with it what was typed.
+            let inside = this.entry.root().and_then(|root| root.focus()).is_some_and(|widget| widget.is_ancestor(&this.entry));
+            if inside { this.popover.popdown() } else { this.leave() }
+        } });
+        self.entry.add_controller(focus);
+        self.entry.connect_changed({ let get = get.clone(); move |entry| {
+            let clear = (!entry.text().is_empty()).then_some("edit-clear-symbolic");
+            entry.set_icon_from_icon_name(gtk::EntryIconPosition::Secondary, clear);
+            entry.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, clear.map(|_| "Clear"));
+            if let Some(this) = get() && this.editing.get() && !this.updating.get() {
+                this.was_typed();
+            }
+        } });
+        self.entry.connect_icon_press(|entry, position| if position == gtk::EntryIconPosition::Secondary {
+            entry.set_text("");
+            entry.grab_focus();
+        });
+        self.entry.connect_activate({ let get = get.clone(); move |_| if let Some(this) = get() { this.activate(false) } });
+        self.list.connect_row_activated({ let get = get.clone(); move |_, row| if let Some(this) = get() { this.pick(row.index() as usize, false) } });
+
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(move |_, key, _, state| {
+            let Some(this) = get() else { return glib::Propagation::Proceed };
+            let choosing = this.popover.is_visible();
+            match key {
+                gdk::Key::Escape => {
+                    this.leave();
+                    if let Some(cancel) = &*this.cancel.borrow() {
+                        cancel();
+                    }
+                }
+                gdk::Key::Down | gdk::Key::KP_Down if choosing => this.move_selection(1),
+                gdk::Key::Up | gdk::Key::KP_Up if choosing => this.move_selection(-1),
+                gdk::Key::Tab if choosing => this.move_selection(1),
+                gdk::Key::ISO_Left_Tab if choosing => this.move_selection(-1),
+                // As in other browsers, this completes the name of a site.
+                gdk::Key::Return | gdk::Key::KP_Enter if state.contains(gdk::ModifierType::CONTROL_MASK) => {
+                    let text = this.typed.borrow().trim().to_owned();
+                    if let Some(url) = engine::url_from_input(&format!("www.{text}.com")) {
+                        this.open(url, false);
+                    }
+                }
+                gdk::Key::Return | gdk::Key::KP_Enter if state.contains(gdk::ModifierType::ALT_MASK) => this.activate(true),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
+        self.entry.add_controller(keys);
+    }
+
+    pub fn connect_submit(&self, run: impl Fn(String, bool) + 'static) {
+        self.submit.replace(Some(Box::new(run)));
+    }
+    pub fn connect_cancel(&self, run: impl Fn() + 'static) {
+        self.cancel.replace(Some(Box::new(run)));
+    }
+
+    /// Whether the address bar is in use, so that it has to stay where it is.
+    pub fn is_busy(&self) -> bool {
+        self.editing.get() || self.site_menu_button.is_active()
+    }
+    pub fn is_editing(&self) -> bool {
+        self.editing.get()
+    }
+    /// In narrow windows the address bar is at the bottom, and there is only space above it.
+    pub fn set_narrow(&self, narrow: bool) {
+        self.popover.set_position(if narrow { gtk::PositionType::Top } else { gtk::PositionType::Bottom });
+    }
+
+    pub fn focus(&self) {
+        if !self.editing.replace(true) {
+            let url = self.full_url.borrow().clone();
+            self.set_text(&url);
+            self.typed.replace(url);
+            self.root.set_visible_child_name("edit");
+        }
+        self.entry.grab_focus();
+        self.entry.select_region(0, -1);
+    }
+
+    pub fn leave(&self) {
+        self.popover.popdown();
+        if self.editing.replace(false) {
+            self.root.set_visible_child_name("display");
+        }
+    }
+
+    fn set_text(&self, text: &str) {
+        self.updating.set(true);
+        self.entry.set_text(text);
+        self.entry.set_position(-1);
+        self.updating.set(false);
+    }
+
+    fn show_address(&self) {
+        let url = self.full_url.borrow().clone();
+        let (text, domain) = if url.is_empty() { (PLACEHOLDER.to_owned(), 0..0) } else { describe(&url) };
+        self.address.set_label(&text);
+        // The domain stands out, since that is what says whose page this is.
+        let attributes = pango::AttrList::new();
+        attributes.insert(pango::AttrInt::new_weight(pango::Weight::Normal));
+        let warning = if text.starts_with("Not Secure") { text.find('—').unwrap_or(0) } else { 0 };
+        for (from, to) in [(warning, domain.start), (domain.end, text.len())] {
+            if from < to {
+                let mut dim = pango::AttrInt::new_foreground_alpha(u16::MAX / 100 * 55);
+                dim.set_start_index(from as u32);
+                dim.set_end_index(to as u32);
+                attributes.insert(dim);
+            }
+        }
+        self.address.set_attributes(Some(&attributes));
+    }
+
+    pub fn show_page(&self, tab: &Tab) {
+        let url = tab.url.borrow().clone();
+        self.full_url.replace(if url == "about:blank" { String::new() } else { url.clone() });
+        self.show_address();
+        self.zoom.set_label(&format!("{:.0}%", tab.zoom.get() * 100.0));
+
+        let loading = tab.has(engine::LOADING);
+        self.reload.set_icon_name(if loading { "process-stop-symbolic" } else { "view-refresh-symbolic" });
+        self.reload.set_tooltip_text(Some(if loading { "Stop" } else { "Reload" }));
+        self.reload.set_action_name(Some(if loading { "win.stop" } else { "win.reload" }));
+        self.show_loading(loading);
+
+        self.site_menu.remove_all();
+        let marked = store::is_bookmarked(&url);
+        let mut items = vec![("_Find…", "win.find")];
+        if tab.has(engine::MUTED) || tab.has(engine::PLAYS_AUDIO) {
+            items.push((if tab.has(engine::MUTED) { "Un_mute Tab" } else { "_Mute Tab" }, "win.mute"));
+        }
+        items.push((if marked { "Edit _Bookmark…" } else { "Add _Bookmark…" }, "win.bookmark"));
+        items.push(("_Security & Permissions", "win.security"));
+        for (label, action) in items {
+            self.site_menu.append_item(&shortcuts::menu_item(label, action));
+        }
+    }
+
+    /// The engine does not tell how far a page has loaded, so the bar only shows that it is.
+    fn show_loading(&self, loading: bool) {
+        let mut pulse = self.pulse.borrow_mut();
+        self.progress.set_visible(loading);
+        if loading && pulse.is_none() {
+            let progress = self.progress.downgrade();
+            *pulse = Some(glib::timeout_add_local(Duration::from_millis(80), move || match progress.upgrade() {
+                Some(progress) => {
+                    progress.pulse();
+                    glib::ControlFlow::Continue
+                }
+                None => glib::ControlFlow::Break,
+            }));
+        } else if !loading && let Some(source) = pulse.take() {
+            source.remove();
+        }
+    }
+
+    fn was_typed(&self) {
+        let text = self.entry.text().to_string();
+        let before = self.typed.replace(text.clone());
+        self.suggest(text.trim());
+        // Only what is typed is completed. After deleting, the same letters would come back.
+        if text.chars().count() > before.chars().count() && self.entry.position() as usize == text.chars().count() {
+            self.complete(&text);
+        }
+    }
+
+    /// Adds the rest of the site's name if all suggestions agree on it, selected so that typing on replaces it.
+    fn complete(&self, typed: &str) {
+        if typed.contains(|c: char| c.is_whitespace() || c == '/') {
+            return;
+        }
+        let mut common: Option<String> = None;
+        for suggestion in self.suggestions.borrow().iter() {
+            let site = without_scheme(&suggestion.text).split('/').next().unwrap_or_default();
+            // Searches show the typed text itself.
+            if suggestion.text == typed || !site.starts_with(typed) {
+                continue;
+            }
+            common = Some(match common {
+                None => site.to_owned(),
+                Some(other) => other.chars().zip(site.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect(),
+            });
+        }
+        let Some(site) = common.filter(|site| site.len() > typed.len()) else { return };
+        let weak = Rc::downgrade(&self.0);
+        let typed = typed.to_owned();
+        // The entry is still handling the key that brought us here.
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(this) = weak.upgrade().map(Location) && this.editing.get() && this.entry.text() == typed {
+                this.set_text(&site);
+                this.entry.select_region(typed.chars().count() as i32, -1);
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    fn suggest(&self, text: &str) {
+        self.list.remove_all();
+        self.suggestions.borrow_mut().clear();
+        if text.is_empty() {
+            return self.popover.popdown();
+        }
+        for tab in app::matching_tabs(text, self.private, &self.root).into_iter().take(3) {
+            let address = engine::url_for_display(&tab.url.borrow());
+            let icon = tab.icon.borrow().as_ref().map_or_else(|| gtk::Image::from_icon_name("tab-new-symbolic"), |icon| gtk::Image::from_paintable(Some(icon)));
+            self.add(icon, &tab.display_title(), &format!("Switch to Tab — {address}"), address.clone(), Target::Tab(tab));
+        }
+        for page in store::suggest(text, 7) {
+            let icon = if store::is_bookmarked(&page.url) { "starred-symbolic" } else { "gobird-website-symbolic" };
+            let address = engine::url_for_display(&page.url);
+            let title = if page.title.is_empty() { &address } else { &page.title };
+            self.add(gtk::Image::from_icon_name(icon), title, &address, address.clone(), Target::Url(page.url.clone()));
+        }
+        // The search engines come last, the one that is used otherwise in front of the others.
+        let current = store::search_engine();
+        let others = store::SEARCH_ENGINES.iter().filter(|engine| engine.name != current.name);
+        for engine in std::iter::once(current).chain(others).take(3) {
+            let url = engine.search(text);
+            self.add(gtk::Image::from_icon_name("system-search-symbolic"), engine.name, &format!("Search for “{text}”"), text.to_owned(), Target::Url(url));
+        }
+        self.popover.set_size_request(self.entry.width(), -1);
+        self.popover.popup();
+        // The entry does not lay the list out again when its length changes.
+        self.popover.present();
+    }
+
+    fn add(&self, icon: gtk::Image, title: &str, detail: &str, text: String, target: Target) {
+        let label = |text: &str, classes: &[&str]| gtk::Label::builder().label(text).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).css_classes(classes.to_vec()).build();
+        let grid = gtk::Grid::builder().column_spacing(6).row_spacing(3).build();
+        icon.set_pixel_size(16);
+        grid.attach(&icon, 0, 0, 1, 1);
+        grid.attach(&label(title, &[]), 1, 0, 1, 1);
+        grid.attach(&label(detail, &["dim-label", "caption"]), 1, 1, 1, 1);
+        self.list.append(&grid);
+        self.suggestions.borrow_mut().push(Suggestion { target, text });
+    }
+
+    fn move_selection(&self, by: i32) {
+        let count = self.suggestions.borrow().len() as i32;
+        if count == 0 {
+            return;
+        }
+        // Between the last and the first is what the user typed.
+        let index = self.list.selected_row().map_or(-1, |row| row.index()) + by;
+        let index = if index < -1 { count - 1 } else if index >= count { -1 } else { index };
+        let row = self.list.row_at_index(index);
+        self.list.select_row(row.as_ref());
+        let text = self.suggestions.borrow().get(index as usize).map(|suggestion| suggestion.text.clone());
+        self.set_text(&text.unwrap_or_else(|| self.typed.borrow().clone()));
+        if let Some(bounds) = row.and_then(|row| row.compute_bounds(&self.list)) && let Some(scroller) = self.list.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
+            scroller.vadjustment().clamp_page(bounds.y() as f64, (bounds.y() + bounds.height()) as f64);
+        }
+    }
+
+    fn activate(&self, new_tab: bool) {
+        if self.popover.is_visible() && let Some(row) = self.list.selected_row() {
+            return self.pick(row.index() as usize, new_tab);
+        }
+        self.go(self.entry.text().trim(), new_tab);
+    }
+
+    fn go(&self, text: &str, new_tab: bool) {
+        if !text.is_empty() {
+            self.open(engine::url_from_input(text).unwrap_or_else(|| store::search_url(text)), new_tab);
+        }
+    }
+
+    fn pick(&self, index: usize, new_tab: bool) {
+        let target = self.suggestions.borrow().get(index).map(|suggestion| suggestion.target.clone());
+        match target {
+            Some(Target::Url(url)) => self.open(url, new_tab),
+            Some(Target::Tab(tab)) => {
+                self.leave();
+                app::switch_to(&tab, &self.root);
+            }
+            None => {}
+        }
+    }
+
+    fn open(&self, url: String, new_tab: bool) {
+        if !new_tab {
+            self.full_url.replace(url.clone());
+            self.show_address();
+        }
+        self.leave();
+        if let Some(submit) = &*self.submit.borrow() {
+            submit(url, new_tab);
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(source) = self.pulse.take() {
+            source.remove();
+        }
+        self.popover.unparent();
+    }
+}

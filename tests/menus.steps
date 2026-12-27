@@ -1,0 +1,52 @@
+wait 3.5
+key ctrl+l
+key ctrl+c
+key Escape
+wait 0.3
+key ctrl+t
+wait 0.8
+click 400 22 0x111
+wait 0.8
+click 460 249
+wait 1.5
+shot pasted
+key ctrl+l
+text example
+key ctrl+Return
+wait 3
+shot ctrl_enter
+key ctrl+l
+text https://expired.badssl.com
+key Return
+wait 4
+shot bad_certificate
+key F11
+wait 1
+move 600 1
+wait 0.6
+click 1136 22
+wait 0.8
+move 1090 200
+wait 0.8
+shot full_menu
+key Escape
+wait 0.4
+move 600 300
+wait 0.5
+move 600 1
+wait 0.6
+click 230 22
+wait 0.8
+move 315 75
+wait 0.8
+shot full_site_menu
+key Escape
+key F11
+wait 1
+key ctrl+d
+wait 0.8
+key Escape
+wait 0.6
+key ctrl+q
+wait 2.5
+sh cat $OUT/data/bookmarks.json

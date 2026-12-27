@@ -1,0 +1,13 @@
+wait 3.5
+click 45 344
+wait 1.5
+shot full
+key Escape
+wait 1
+shot unfull
+key F11
+wait 1
+shot f11
+key F11
+wait 1
+shot unf11

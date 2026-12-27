@@ -1,0 +1,20 @@
+wait 3.5
+click 35 423
+wait 1.2
+shot color
+key Escape
+wait 0.6
+click 35 545
+wait 1
+shot permission
+key Escape
+wait 0.8
+click 50 587
+wait 1.5
+shot file
+key Escape
+wait 0.8
+click 60 107
+text still alive
+wait 0.4
+shot after

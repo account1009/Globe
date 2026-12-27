@@ -1,0 +1,49 @@
+wait 3.5
+shot plain
+click 267 22
+wait 0.8
+shot site_menu
+click 345 75
+wait 0.4
+click 345 75
+wait 0.4
+shot zoomed
+key Escape
+key Escape
+wait 0.5
+click 267 22
+wait 0.8
+click 237 152
+wait 1
+shot bookmark_dialog
+key ctrl+a
+text My Test
+key Return
+wait 0.8
+key ctrl+t
+wait 0.6
+text gob
+wait 0.7
+shot suggest
+key Down
+wait 0.2
+key Return
+wait 1.2
+shot switched
+key ctrl+l
+key BackSpace
+text 12
+wait 0.7
+shot completed
+key Escape
+wait 0.5
+key ctrl+alt+b
+wait 1
+shot sidebar
+key Escape
+wait 0.6
+click 1063 22
+wait 0.8
+shot menu
+key Escape
+sh cat $OUT/data/bookmarks.json

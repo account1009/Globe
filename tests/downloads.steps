@@ -1,0 +1,24 @@
+wait 3.5
+click 235 60
+wait 1.5
+key ctrl+shift+y
+wait 0.8
+shot downloads
+key Escape
+click 60 107
+text select me
+key ctrl+a
+key ctrl+c
+click 60 107 273
+wait 0.8
+shot editmenu
+key Escape
+key ctrl+equal
+key ctrl+equal
+wait 1
+shot zoomed
+key ctrl+q
+wait 1.5
+start --private-window
+wait 2.5
+shot private

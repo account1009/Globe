@@ -1,0 +1,25 @@
+wait 3.5
+shot narrow
+click 60 60
+text hi
+shot typed
+key ctrl+l
+key BackSpace
+text 12
+wait 0.7
+shot suggest
+key Escape
+click 295 737
+wait 1
+shot sidebar
+key Escape
+wait 0.5
+key ctrl+comma
+wait 0.8
+shot prefs
+key Escape
+wait 0.5
+move 200 400
+scroll 2
+wait 1
+shot scrolled

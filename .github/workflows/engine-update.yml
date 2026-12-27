@@ -1,0 +1,87 @@
+# Looks for a new release of Ladybird every day. If GoBird builds with it and loads a page, this opens a pull request, and
+# otherwise an issue. Each release is tried once; "Run workflow" tries it again.
+name: Engine update
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-update
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.newest.outputs.version }}
+      commit: ${{ steps.newest.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for a new release
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak
+          newest=$(scripts/update-engine.sh --check)
+          [ -n "$newest" ] || exit 0
+          version=${newest% *}
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            tried=$( (gh pr list --state all --limit 200 --json title --jq '.[].title'
+              gh issue list --state all --limit 200 --json title --jq '.[].title') | grep -cF "Ladybird $version" || true)
+            [ "$tried" = 0 ] || { echo "Ladybird $version was tried already."; exit 0; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=${newest#* }" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.version != ''
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      commit: ${{ needs.check.outputs.commit }}
+
+  report:
+    needs: [check, build]
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'failure')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open a pull request
+        if: needs.build.result == 'success'
+        run: |
+          branch=ladybird-$VERSION
+          scripts/update-engine.sh "$VERSION" "$COMMIT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Update the engine to Ladybird $VERSION"
+          git push --force origin "$branch"
+          [ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ] || exit 0
+          gh pr create --head "$branch" --title "Update the engine to Ladybird $VERSION" --body "GoBird builds with Ladybird $VERSION, and loads a test page. The packages to try are at the end of [this run]($RUN).
+
+          Before merging, please try tabs, downloads, video and dialogs. To publish it, raise the version of GoBird and push a tag."
+      - name: Open an issue
+        if: needs.build.result == 'failure'
+        run: |
+          title="GoBird does not work with Ladybird $VERSION yet"
+          if gh issue list --limit 200 --json title --jq '.[].title' | grep -qxF "$title"; then exit 0; fi
+          gh issue create --title "$title" --body "Building or testing GoBird with this release failed, see [the log]($RUN). If it was only a download that failed, start the workflow \"Engine update\" again. Otherwise \`bridge/\` probably has to follow a change in Ladybird."

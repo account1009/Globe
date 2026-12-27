@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Serves the test site, and prints what its pages report. usage: server.py <port>"""
+import functools, http.server, os, sys, urllib.parse
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith('http://'): # as a proxy, this answers for every site
+            _, _, host, path = self.path.split('/', 3); print('page: proxied', host, flush=True); self.path = '/' + path
+        path, _, query = self.path.partition('?')
+        if path == '/log': print('page:', urllib.parse.unquote(query), flush=True); return self.reply(b'')
+        if path == '/file.bin': return self.reply(b'x' * 3_000_000, 'application/octet-stream')
+        if path == '/auth':
+            if self.headers.get('Authorization') != 'Basic dXNlcjpwYXNz':
+                return self.reply(b'denied', code=401, extra={'WWW-Authenticate': 'Basic realm="test"'})
+            print('page: signed in', flush=True); return self.reply(b'<title>Signed In</title>signed in', 'text/html')
+        super().do_GET()
+    def reply(self, body, kind='text/plain', code=200, extra={}):
+        self.send_response(code)
+        for k, v in {'Content-Type': kind, 'Content-Length': str(len(body)), **extra}.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+site = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'site')
+http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), functools.partial(Handler, directory=site)).serve_forever()

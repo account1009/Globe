@@ -1,0 +1,701 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
+//! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
+use crate::{app, dialogs, downloads, engine, ffi, library, location::Location, shortcuts, store, tab::Tab};
+use adw::prelude::*;
+use gtk::{gio, glib};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
+
+pub struct Inner {
+    pub window: adw::ApplicationWindow,
+    pub toasts: adw::ToastOverlay,
+    pub private: bool,
+    pub closing: Cell<bool>,
+    tabs: adw::TabView,
+    overview: adw::TabOverview,
+    toolbar: adw::ToolbarView,
+    location: Location,
+    find_bar: gtk::SearchBar,
+    find_entry: gtk::SearchEntry,
+    find_case: gtk::ToggleButton,
+    find_count: gtk::Label,
+    sidebar: adw::OverlaySplitView,
+    bookmarks: library::Bookmarks,
+    header: adw::HeaderBar,
+    header_places: [adw::Bin; 2],
+    /// The buttons of the header bar, which a narrow window has at the bottom.
+    header_buttons: [gtk::Box; 2],
+    bottom_buttons: gtk::Revealer,
+    restore: gtk::Button,
+    menu_buttons: [gtk::MenuButton; 2],
+    downloads_buttons: [gtk::MenuButton; 2],
+    narrow: Cell<bool>,
+    menu_tab: RefCell<Option<adw::TabPage>>,
+}
+
+#[derive(Clone)]
+pub struct Window(Rc<Inner>);
+impl std::ops::Deref for Window {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+/// A window that something in it can refer to without keeping it alive.
+#[derive(Clone)]
+pub struct WeakWindow(std::rc::Weak<Inner>);
+impl WeakWindow {
+    pub fn upgrade(&self) -> Option<Window> {
+        self.0.upgrade().map(Window)
+    }
+}
+impl PartialEq for Window {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+fn button(icon: &str, tooltip: &str, action: &str) -> gtk::Button {
+    gtk::Button::builder().icon_name(icon).tooltip_text(tooltip).action_name(action).build()
+}
+
+fn menu(sections: &[&[(&str, &str)]]) -> gio::Menu {
+    let menu = gio::Menu::new();
+    for entries in sections {
+        let section = gio::Menu::new();
+        for (label, action) in *entries {
+            section.append_item(&shortcuts::menu_item(label, action));
+        }
+        menu.append_section(None, &section);
+    }
+    menu
+}
+
+fn menu_button() -> gtk::MenuButton {
+    let main = menu(&[
+        &[("_New Window", "app.new-window"), ("New _Incognito Window", "app.new-private-window"), ("Reopen Closed _Tab", "win.reopen-tab"), ("_Fullscreen", "win.fullscreen")],
+        &[("Histo_ry", "win.history"), ("_Downloads", "win.downloads")],
+        &[("Pr_eferences", "app.preferences"), ("_Keyboard Shortcuts", "app.shortcuts"), ("_About GoBird", "app.about")],
+    ]);
+    gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main Menu").menu_model(&main).build()
+}
+
+impl Window {
+    pub fn of(widget: &impl IsA<gtk::Widget>) -> Option<Self> {
+        let root = widget.root()?;
+        app::windows().into_iter().find(|window| window.window.upcast_ref::<gtk::Root>() == &root)
+    }
+
+    pub fn new(application: &adw::Application, private: bool) -> Self {
+        let tabs = adw::TabView::new();
+        let bar = adw::TabBar::builder().view(&tabs).build();
+        let location = Location::new(private);
+        let header = adw::HeaderBar::new();
+        let menu_buttons = [menu_button(), menu_button()];
+        let downloads_buttons = [downloads::button(), downloads::button()];
+
+        let row = || gtk::Box::builder().spacing(6).build();
+        let (start, end) = (row(), row());
+        start.append(&button("go-previous-symbolic", "Back", "win.back"));
+        start.append(&button("go-next-symbolic", "Forward", "win.forward"));
+        start.append(&button("tab-new-symbolic", "New Tab", "win.new-tab"));
+        end.append(&downloads_buttons[0]);
+        end.append(&button("view-grid-symbolic", "View Open Tabs", "win.overview"));
+        end.append(&button("gobird-library-symbolic", "Bookmarks", "win.bookmarks"));
+        end.append(&menu_buttons[0]);
+        let restore = button("view-restore-symbolic", "Exit Fullscreen", "win.fullscreen");
+        restore.set_visible(false);
+        header.pack_start(&start);
+        header.pack_end(&restore);
+        header.pack_end(&end);
+        let clamp = adw::Clamp::builder().maximum_size(860).tightening_threshold(560).hexpand(true).child(&location.root).build();
+        header.set_title_widget(Some(&clamp));
+        let header_places = [adw::Bin::new(), adw::Bin::new()];
+        header_places[0].set_child(Some(&header));
+        header_places[1].set_visible(false);
+
+        let bottom = gtk::Box::builder().homogeneous(true).css_classes(["toolbar"]).build();
+        bottom.append(&button("go-previous-symbolic", "Back", "win.back"));
+        bottom.append(&button("go-next-symbolic", "Forward", "win.forward"));
+        bottom.append(&adw::TabButton::builder().view(&tabs).action_name("win.overview").tooltip_text("View Open Tabs").build());
+        bottom.append(&button("gobird-library-symbolic", "Bookmarks", "win.bookmarks"));
+        bottom.append(&menu_buttons[1]);
+        bottom.append(&downloads_buttons[1]);
+        let bottom_buttons = gtk::Revealer::builder().child(&bottom).transition_type(gtk::RevealerTransitionType::SlideUp).visible(false).reveal_child(true).build();
+
+        let find_entry = gtk::SearchEntry::builder().placeholder_text("Find in page").width_chars(8).max_width_chars(32).hexpand(true).build();
+        let find_count = gtk::Label::builder().css_classes(["dim-label", "numeric"]).width_chars(9).build();
+        let find_case = gtk::ToggleButton::builder().label("Aa").tooltip_text("Match Case").build();
+        let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        find_box.append(&find_entry);
+        find_box.append(&find_count);
+        find_box.append(&button("go-up-symbolic", "Previous Match", "win.find-previous"));
+        find_box.append(&button("go-down-symbolic", "Next Match", "win.find-next"));
+        find_box.append(&find_case);
+        let find_bar = gtk::SearchBar::builder().child(&find_box).show_close_button(true).build();
+        find_bar.connect_entry(&find_entry);
+
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&tabs));
+        let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::Raised).bottom_bar_style(adw::ToolbarStyle::Raised).build();
+        toolbar.add_top_bar(&header_places[0]);
+        toolbar.add_top_bar(&bar);
+        toolbar.add_top_bar(&find_bar);
+        toolbar.add_bottom_bar(&header_places[1]);
+        toolbar.add_bottom_bar(&bottom_buttons);
+        toolbar.set_content(Some(&toasts));
+        let overview = adw::TabOverview::builder().view(&tabs).child(&toolbar).enable_new_tab(true).secondary_menu(&menu(&[
+            &[("_New Window", "app.new-window"), ("New _Incognito Window", "app.new-private-window")],
+            &[("Reopen Closed _Tab", "win.reopen-tab")],
+        ])).build();
+        let bookmarks = library::Bookmarks::new();
+        let sidebar = adw::OverlaySplitView::builder().content(&overview).sidebar(&bookmarks.root).sidebar_position(gtk::PackType::End)
+            .max_sidebar_width(360.0).collapsed(true).show_sidebar(false).build();
+
+        let window = adw::ApplicationWindow::builder().application(application).title("GoBird").content(&sidebar)
+            .default_width(store::number("window-width", 1100) as i32).default_height(store::number("window-height", 760) as i32)
+            .width_request(360).height_request(294).build();
+        if private {
+            window.add_css_class("incognito");
+            let style = adw::StyleManager::default();
+            let update = glib::clone!(#[weak] window, move |style: &adw::StyleManager| {
+                if style.is_dark() { window.add_css_class("dark") } else { window.remove_css_class("dark") }
+            });
+            update(&style);
+            // The window's signals go away with it, those of the style manager do not.
+            let handler = style.connect_dark_notify(update);
+            let handler = RefCell::new(Some(handler));
+            window.connect_destroy(move |_| if let Some(handler) = handler.take() { style.disconnect(handler) });
+        } else if store::flag("window-maximized", false) {
+            window.maximize();
+        }
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 600px").unwrap());
+        narrow.add_setter(&bar, "visible", Some(&false.to_value()));
+
+        let this = Window(Rc::new(Inner {
+            window, toasts, private, closing: Cell::new(false), tabs, overview, toolbar, location, find_bar, find_entry, find_case, find_count,
+            sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
+            narrow: Cell::new(false), menu_tab: RefCell::new(None),
+        }));
+        for on in [true, false] {
+            let change = this.weakly(move |window, ()| window.set_narrow(on));
+            if on { narrow.connect_apply(move |_| change(())) } else { narrow.connect_unapply(move |_| change(())) };
+        }
+        this.window.add_breakpoint(narrow);
+        shortcuts::add_to(&this.window);
+        this.add_actions();
+        this.connect_tabs();
+        this.connect_find();
+        this.connect_window();
+        this
+    }
+
+    pub fn downgrade(&self) -> WeakWindow {
+        WeakWindow(Rc::downgrade(&self.0))
+    }
+
+    /// Runs a callback with the window, for as long as the window exists.
+    fn weakly<A>(&self, run: impl Fn(&Window, A) + 'static) -> impl Fn(A) + 'static {
+        let weak = Rc::downgrade(&self.0);
+        move |argument| if let Some(inner) = weak.upgrade() {
+            run(&Window(inner), argument)
+        }
+    }
+
+    fn add_actions(&self) {
+        let add = |name: &str, run: fn(&Window)| {
+            let action = gio::SimpleAction::new(name, None);
+            let run = self.weakly(move |window, ()| run(window));
+            action.connect_activate(move |_, _| run(()));
+            self.window.add_action(&action);
+        };
+        fn on_view(window: &Window, run: impl Fn(u64)) {
+            if let Some(tab) = window.current().filter(|tab| tab.view() != 0) {
+                run(tab.view());
+            }
+        }
+        add("new-tab", |w| {
+            w.overview.set_open(false);
+            w.add_tab(None, true);
+            w.focus_location();
+        });
+        add("close-tab", |w| if let Some(page) = w.tabs.selected_page() { w.tabs.close_page(&page) });
+        add("reopen-tab", |w| if let Some(page) = app::take_closed() {
+            w.add_tab(None, true).load(&page.url);
+        });
+        add("previous-tab", |w| if !w.tabs.select_previous_page() && w.tabs.n_pages() > 0 {
+            w.tabs.set_selected_page(&w.tabs.nth_page(w.tabs.n_pages() - 1));
+        });
+        add("next-tab", |w| if !w.tabs.select_next_page() && w.tabs.n_pages() > 0 {
+            w.tabs.set_selected_page(&w.tabs.nth_page(0));
+        });
+        add("overview", |w| w.overview.set_open(!w.overview.is_open()));
+        add("focus-location", Window::focus_location);
+        add("back", |w| on_view(w, |view| unsafe { ffi::gb_view_go(view, -1) }));
+        add("forward", |w| on_view(w, |view| unsafe { ffi::gb_view_go(view, 1) }));
+        add("home", |w| { w.add_tab(None, true); });
+        add("reload", |w| if let Some(tab) = w.current() { tab.reload(false) });
+        add("reload-bypass-cache", |w| if let Some(tab) = w.current() { tab.reload(true) });
+        add("stop", |w| {
+            if w.sidebar.shows_sidebar() {
+                w.close_sidebar();
+            } else if w.find_bar.is_search_mode() {
+                w.find_bar.set_search_mode(false);
+            } else {
+                on_view(w, |view| unsafe { ffi::gb_view_stop(view) });
+            }
+        });
+        add("find", |w| if w.current().is_some_and(|tab| tab.view() != 0) {
+            w.find_bar.set_search_mode(true);
+            w.find_entry.grab_focus();
+            w.find_entry.select_region(0, -1);
+        });
+        add("find-next", |w| on_view(w, |view| unsafe { ffi::gb_view_find_step(view, 1) }));
+        add("find-previous", |w| on_view(w, |view| unsafe { ffi::gb_view_find_step(view, -1) }));
+        add("zoom-in", |w| on_view(w, |view| unsafe { ffi::gb_view_zoom(view, 1) }));
+        add("zoom-out", |w| on_view(w, |view| unsafe { ffi::gb_view_zoom(view, -1) }));
+        add("zoom-reset", |w| on_view(w, |view| unsafe { ffi::gb_view_zoom(view, 0) }));
+        add("mute", |w| on_view(w, |view| unsafe { ffi::gb_view_toggle_mute(view) }));
+        add("view-source", |w| on_view(w, |view| unsafe { ffi::gb_view_edit(view, 9) }));
+        add("bookmark", Window::bookmark);
+        add("security", |w| if let Some(tab) = w.current() { dialogs::security(w, &tab) });
+        add("bookmarks", |w| w.sidebar.set_show_sidebar(!w.sidebar.shows_sidebar()));
+        add("history", library::show_history);
+        add("downloads", |w| {
+            // It is hidden while there are none, but whoever asks gets to see that.
+            let button = &w.downloads_buttons[w.narrow.get() as usize];
+            w.show_bars(true);
+            button.set_visible(true);
+            button.popup();
+        });
+        add("menu", |w| {
+            w.show_bars(true);
+            w.menu_buttons[w.narrow.get() as usize].popup();
+        });
+        add("fullscreen", |w| w.window.set_fullscreened(!w.window.is_fullscreen()));
+        add("leave-fullscreen", |w| w.window.unfullscreen());
+        fn menu_page(window: &Window) -> Option<adw::TabPage> {
+            window.menu_tab.borrow().clone().or_else(|| window.tabs.selected_page())
+        }
+        add("tab-duplicate", |w| if let Some(tab) = menu_page(w).and_then(|page| app::tab_with_root(&page.child())) {
+            let url = tab.url.borrow().clone();
+            let new = w.add_tab(Some(&tab), true);
+            if !url.is_empty() {
+                new.load(&url);
+            }
+        });
+        add("tab-pin", |w| if let Some(page) = menu_page(w) { w.tabs.set_page_pinned(&page, !page.is_pinned()) });
+        add("tab-close-others", |w| if let Some(page) = menu_page(w) { w.tabs.close_other_pages(&page) });
+        add("tab-close", |w| if let Some(page) = menu_page(w) { w.tabs.close_page(&page) });
+    }
+
+    fn connect_tabs(&self) {
+        let menu = gio::Menu::new();
+        for entries in [&[("_Duplicate", "win.tab-duplicate"), ("_Pin or Unpin", "win.tab-pin")], &[("Close _Other Tabs", "win.tab-close-others"), ("_Close", "win.tab-close")]] {
+            let section = gio::Menu::new();
+            for (label, action) in entries {
+                section.append(Some(label), Some(action));
+            }
+            menu.append_section(None, &section);
+        }
+        self.tabs.set_menu_model(Some(&menu));
+        let set_menu = self.weakly(|window, page: Option<adw::TabPage>| { window.menu_tab.replace(page); });
+        self.tabs.connect_setup_menu(move |_, page| set_menu(page.cloned()));
+
+        let selected = self.weakly(|window, ()| window.selection_changed());
+        self.tabs.connect_selected_page_notify(move |_| selected(()));
+
+        let weak = Rc::downgrade(&self.0);
+        self.tabs.connect_close_page(move |view, page| {
+            let Some(tab) = app::tab_with_root(&page.child()) else { return glib::Propagation::Proceed };
+            // A pinned tab does not close by accident.
+            if page.is_pinned() && weak.upgrade().is_some_and(|window| !window.closing.get()) && !tab.closed.get() {
+                view.close_page_finish(page, false);
+                return glib::Propagation::Stop;
+            }
+            let unresponsive = tab.close_requested.get().is_some_and(|at| at.elapsed() > Duration::from_secs(2)) && tab.dialog.borrow().is_none();
+            if tab.view() == 0 || tab.closed.get() || tab.has(engine::CRASHED) || unresponsive {
+                return glib::Propagation::Proceed;
+            }
+            // The page may ask to stay. If it does not, the engine reports that it is closed.
+            tab.close_requested.set(Some(Instant::now()));
+            unsafe { ffi::gb_view_request_close(tab.view()) };
+            view.close_page_finish(page, false);
+            glib::Propagation::Stop
+        });
+        let detached = self.weakly(|window, page: adw::TabPage| {
+            if window.tabs.is_transferring_page() {
+                return;
+            }
+            if let Some(tab) = app::tab_with_root(&page.child()) {
+                app::unregister(&tab);
+                tab.close_popover();
+                tab.page.detach();
+            }
+        });
+        self.tabs.connect_page_detached(move |_, page, _| detached(page.clone()));
+        let emptied = self.weakly(|window, ()| if window.tabs.n_pages() == 0 && !window.tabs.is_transferring_page() {
+            app::windows_will_close(&[]);
+            window.window.destroy();
+        });
+        self.tabs.connect_n_pages_notify(move |view| if view.n_pages() == 0 {
+            emptied(());
+        });
+        // A tab that was dragged away leaves the window empty as well.
+        let attached = self.weakly(|window, page: adw::TabPage| if let Some(tab) = app::tab_with_root(&page.child()) { window.tab_changed(&tab) });
+        self.tabs.connect_page_attached(move |_, page, _| attached(page.clone()));
+        let private = self.private;
+        self.tabs.connect_create_window(move |_| {
+            let window = app::new_empty_window(private);
+            window.present();
+            Some(window.tabs.clone())
+        });
+        self.tabs.connect_indicator_activated(|_, page| if let Some(tab) = app::tab_with_root(&page.child()) {
+            unsafe { ffi::gb_view_toggle_mute(tab.view()) };
+        });
+        let weak = Rc::downgrade(&self.0);
+        self.overview.connect_create_tab(move |_| {
+            let window = Window(weak.upgrade().expect("the overview is part of its window"));
+            let tab = window.add_tab(None, true);
+            window.tabs.page(&tab.root)
+        });
+    }
+
+    fn connect_find(&self) {
+        let search = self.weakly(|window, ()| {
+            let Some(tab) = window.current().filter(|tab| tab.view() != 0) else { return };
+            let text = window.find_entry.text();
+            if text.is_empty() {
+                window.find_count.set_label("");
+                unsafe { ffi::gb_view_find_end(tab.view()) };
+            } else {
+                engine::find(tab.view(), &text, window.find_case.is_active());
+            }
+        });
+        let search = Rc::new(search);
+        self.find_entry.connect_search_changed({ let search = search.clone(); move |_| search(()) });
+        self.find_case.connect_toggled(move |_| search(()));
+        let step = Rc::new(self.weakly(|window, direction: i32| if let Some(tab) = window.current().filter(|tab| tab.view() != 0) {
+            unsafe { ffi::gb_view_find_step(tab.view(), direction) };
+        }));
+        self.find_entry.connect_activate({ let step = step.clone(); move |_| step(1) });
+        self.find_entry.connect_next_match({ let step = step.clone(); move |_| step(1) });
+        self.find_entry.connect_previous_match(move |_| step(-1));
+        let ended = self.weakly(|window, ()| if let Some(tab) = window.current().filter(|tab| tab.view() != 0) {
+            unsafe { ffi::gb_view_find_end(tab.view()) };
+            tab.page.grab_focus();
+        });
+        self.find_bar.connect_search_mode_enabled_notify(move |bar| if !bar.is_search_mode() {
+            ended(());
+        });
+    }
+
+    fn connect_window(&self) {
+        let weak = Rc::downgrade(&self.0);
+        self.window.connect_close_request(move |_| {
+            let Some(window) = weak.upgrade().map(Window) else { return glib::Propagation::Proceed };
+            window.close_all_tabs();
+            glib::Propagation::Stop
+        });
+        let destroyed = self.weakly(|window, ()| app::window_closed(window));
+        self.window.connect_destroy(move |_| destroyed(()));
+        let fullscreen = self.weakly(|window, ()| {
+            let on = window.window.is_fullscreen();
+            window.header.set_show_start_title_buttons(!on && !window.narrow.get());
+            window.header.set_show_end_title_buttons(!on && !window.narrow.get());
+            window.restore.set_visible(on);
+            window.toolbar.set_extend_content_to_top_edge(on);
+            window.toolbar.set_extend_content_to_bottom_edge(on);
+            window.show_bars(!on);
+            if let Some(tab) = window.current().filter(|tab| tab.view() != 0) {
+                unsafe { ffi::gb_view_set_fullscreen(tab.view(), on) };
+                if !on && tab.page.fills_screen() {
+                    tab.page.set_fills_screen(false);
+                    unsafe { ffi::gb_view_exit_fullscreen(tab.view()) };
+                }
+            }
+        });
+        self.window.connect_fullscreened_notify(move |_| fullscreen(()));
+        // In fullscreen, the bars come back while the pointer is at the edge that they are on.
+        let moved = self.weakly(|window, y: f64| {
+            if !window.window.is_fullscreen() || window.current().is_some_and(|tab| tab.page.fills_screen()) {
+                return;
+            }
+            let shown = window.toolbar.reveals_top_bars();
+            let near = |height: i32| if shown { height.max(5) as f64 } else { 5.0 };
+            let at_edge = if window.narrow.get() { y >= window.window.height() as f64 - near(window.toolbar.bottom_bar_height()) } else { y <= near(window.toolbar.top_bar_height()) };
+            let menu_open = window.menu_buttons.iter().chain(&window.downloads_buttons).any(|button| button.is_active());
+            window.show_bars(at_edge || menu_open || window.location.is_busy() || window.find_bar.is_search_mode());
+        });
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        motion.connect_motion(move |_, _, y| moved(y));
+        self.window.add_controller(motion);
+        // Scrolling down makes room for the page.
+        let scrolled = self.weakly(|window, down: bool| window.bottom_buttons.set_reveal_child(!down));
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
+        scroll.connect_scroll(move |_, _, dy| {
+            if dy != 0.0 {
+                scrolled(dy > 0.0);
+            }
+            glib::Propagation::Proceed
+        });
+        self.toasts.add_controller(scroll);
+        let opened = self.weakly(|window, ()| if window.sidebar.shows_sidebar() {
+            window.bookmarks.show(window);
+        } else if let Some(tab) = window.current() {
+            tab.focus();
+        });
+        self.sidebar.connect_show_sidebar_notify(move |_| opened(()));
+        let submitted = self.weakly(|window, (url, new_tab): (String, bool)| {
+            let current = window.current();
+            let tab = current.clone().filter(|tab| !new_tab || tab.is_start_page()).unwrap_or_else(|| window.add_tab(current.as_ref(), true));
+            tab.load(&url);
+        });
+        self.location.connect_submit(move |url, new_tab| submitted((url, new_tab)));
+        let left = self.weakly(|window, ()| if let Some(tab) = window.current() {
+            window.location.show_page(&tab);
+            tab.focus();
+        });
+        self.location.connect_cancel(move || left(()));
+    }
+
+    fn show_bars(&self, show: bool) {
+        self.toolbar.set_reveal_top_bars(show);
+        self.toolbar.set_reveal_bottom_bars(show);
+        if show {
+            self.bottom_buttons.set_reveal_child(true);
+        }
+    }
+    fn focus_location(&self) {
+        self.show_bars(true);
+        self.location.focus();
+    }
+    pub fn close_sidebar(&self) {
+        self.sidebar.set_show_sidebar(false);
+    }
+
+    fn set_narrow(&self, narrow: bool) {
+        self.narrow.set(narrow);
+        let editing = self.location.is_editing();
+        self.header_places[!narrow as usize].set_child(gtk::Widget::NONE);
+        self.header_places[narrow as usize].set_child(Some(&self.header));
+        self.header_places[0].set_visible(!narrow);
+        self.header_places[1].set_visible(narrow);
+        for buttons in &self.header_buttons {
+            buttons.set_visible(!narrow);
+        }
+        let title_buttons = !narrow && !self.window.is_fullscreen();
+        self.header.set_show_start_title_buttons(title_buttons);
+        self.header.set_show_end_title_buttons(title_buttons);
+        self.bottom_buttons.set_visible(narrow);
+        self.location.set_narrow(narrow);
+        if narrow { self.window.add_css_class("narrow") } else { self.window.remove_css_class("narrow") }
+        if editing {
+            self.location.focus();
+        }
+    }
+
+    /// Closes the window once its pages agree.
+    pub fn close_all_tabs(&self) {
+        if self.closing.get() {
+            return;
+        }
+        if !self.private {
+            store::set("window-maximized", self.window.is_maximized());
+            if !self.window.is_maximized() && !self.window.is_fullscreen() {
+                store::set("window-width", self.window.width());
+                store::set("window-height", self.window.height());
+            }
+        }
+        app::windows_will_close(std::slice::from_ref(self));
+        self.closing.set(true);
+        let pages = || (0..self.tabs.n_pages()).map(|i| self.tabs.nth_page(i)).collect::<Vec<_>>();
+        for page in pages() {
+            self.tabs.close_page(&page);
+        }
+        // Pages that neither close nor ask something in time are stuck.
+        let force = self.weakly(|window, ()| {
+            if !window.closing.get() {
+                return;
+            }
+            for page in (0..window.tabs.n_pages()).map(|i| window.tabs.nth_page(i)).collect::<Vec<_>>() {
+                if let Some(tab) = app::tab_with_root(&page.child()).filter(|tab| tab.dialog.borrow().is_none()) {
+                    tab.closed.set(true);
+                    window.tabs.close_page(&page);
+                }
+            }
+        });
+        glib::timeout_add_local_once(Duration::from_secs(3), move || force(()));
+    }
+
+    pub fn present(&self) {
+        self.window.present();
+        // A page can only take the focus once it is on the screen.
+        if let Some(tab) = self.current().filter(|tab| !tab.is_start_page()) {
+            tab.focus();
+        }
+    }
+    pub fn current(&self) -> Option<Tab> {
+        app::tab_with_root(&self.tabs.selected_page()?.child())
+    }
+
+    /// Adds a tab at the end without selecting it.
+    pub fn append(&self, activate: bool) -> Tab {
+        let tab = Tab::new(self.private);
+        app::register(&tab);
+        let page = self.tabs.append(&tab.root);
+        page.set_title(&tab.display_title());
+        if activate {
+            self.tabs.set_selected_page(&page);
+        }
+        tab
+    }
+    pub fn add_tab(&self, beside: Option<&Tab>, activate: bool) -> Tab {
+        let tab = Tab::new(self.private);
+        app::register(&tab);
+        let parent = beside.map(|tab| self.tabs.page(&tab.root));
+        let page = self.tabs.add_page(&tab.root, parent.as_ref());
+        page.set_title(&tab.display_title());
+        if activate {
+            self.tabs.set_selected_page(&page);
+            if beside.is_none() {
+                self.focus_location();
+            }
+        }
+        tab
+    }
+    pub fn select(&self, index: u32) {
+        if self.tabs.n_pages() > 0 {
+            self.tabs.set_selected_page(&self.tabs.nth_page((index as i32).min(self.tabs.n_pages() - 1)));
+        }
+        self.selection_changed();
+    }
+    pub fn show_tab(&self, tab: &Tab) {
+        self.overview.set_open(false);
+        self.tabs.set_selected_page(&self.tabs.page(&tab.root));
+    }
+    pub fn refresh_all_tabs(&self) {
+        for tab in self.all_tabs() {
+            self.tab_changed(&tab);
+        }
+    }
+    fn all_tabs(&self) -> Vec<Tab> {
+        (0..self.tabs.n_pages()).filter_map(|i| app::tab_with_root(&self.tabs.nth_page(i).child())).collect()
+    }
+    pub fn session(&self) -> (Vec<store::Page>, u32) {
+        let current = self.current();
+        let mut selected = 0;
+        let mut pages = Vec::new();
+        for tab in self.all_tabs() {
+            let url = tab.url.borrow().clone();
+            if url.is_empty() || url == "about:blank" {
+                continue;
+            }
+            if Some(&tab) == current.as_ref() {
+                selected = pages.len() as u32;
+            }
+            pages.push(store::Page { url, title: tab.title.borrow().clone() });
+        }
+        (pages, selected)
+    }
+
+    pub fn tab_was_closed(&self, tab: &Tab) {
+        tab.closed.set(true);
+        self.tabs.close_page(&self.tabs.page(&tab.root));
+    }
+
+    pub fn tab_changed(&self, tab: &Tab) {
+        let page = self.tabs.page(&tab.root);
+        page.set_title(&tab.display_title());
+        page.set_tooltip(&glib::markup_escape_text(&tab.display_title()));
+        page.set_loading(tab.has(engine::LOADING));
+        page.set_icon(tab.icon.borrow().as_ref());
+        let sound = if tab.has(engine::MUTED) { Some("audio-volume-muted-symbolic") } else if tab.has(engine::PLAYS_AUDIO) { Some("audio-volume-high-symbolic") } else { None };
+        page.set_indicator_icon(sound.map(gio::ThemedIcon::new).as_ref());
+        page.set_indicator_activatable(sound.is_some());
+        page.set_indicator_tooltip(if tab.has(engine::MUTED) { "Unmute" } else { "Mute" });
+        if self.tabs.selected_page().as_ref() == Some(&page) {
+            self.show_state(tab);
+        }
+    }
+
+    fn show_state(&self, tab: &Tab) {
+        let enable = |name: &str, on: bool| if let Some(action) = self.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+            action.set_enabled(on);
+        };
+        let has_page = tab.view() != 0;
+        enable("back", tab.has(engine::CAN_GO_BACK));
+        enable("forward", tab.has(engine::CAN_GO_FORWARD));
+        for name in ["reload", "reload-bypass-cache", "find", "view-source", "bookmark", "security"] {
+            enable(name, has_page);
+        }
+        let zoom = (tab.zoom.get() * 100.0).round() as i64;
+        enable("zoom-in", has_page && zoom < 500);
+        enable("zoom-out", has_page && zoom > 30);
+        enable("zoom-reset", has_page && zoom != store::number("default-zoom", 100));
+        let suffix = if self.private { "GoBird (Incognito)" } else { "GoBird" };
+        self.window.set_title(Some(&format!("{} — {suffix}", tab.display_title())));
+        self.location.show_page(tab);
+    }
+
+    fn selection_changed(&self) {
+        let Some(tab) = self.current() else { return };
+        if self.find_bar.is_search_mode() {
+            self.find_bar.set_search_mode(false);
+        }
+        self.location.leave();
+        tab.wake();
+        self.show_state(&tab);
+        if tab.view() != 0 {
+            unsafe { ffi::gb_active_view_changed(tab.view()) };
+        }
+        tab.focus();
+    }
+
+    pub fn show_find_result(&self, tab: &Tab, index: i64, total: i64) {
+        if self.current().as_ref() == Some(tab) {
+            let text = match total {
+                0 => "No results".into(),
+                total if total > 0 => format!("{} of {total}", index + 1),
+                _ => String::new(),
+            };
+            self.find_count.set_label(&text);
+        }
+    }
+
+    pub fn page_fullscreen(&self, tab: &Tab, on: bool) {
+        tab.page.set_fills_screen(on);
+        if on {
+            self.show_tab(tab);
+            if !self.window.is_fullscreen() {
+                self.toasts.add_toast(adw::Toast::builder().title("Press Esc to leave fullscreen").timeout(3).build());
+            }
+        }
+        self.window.set_fullscreened(on);
+    }
+
+    /// Adds a bookmark for the page if there is none yet, and shows it to be changed.
+    fn bookmark(&self) {
+        let Some(tab) = self.current().filter(|tab| tab.view() != 0) else { return };
+        let url = tab.url.borrow().clone();
+        let new = !store::is_bookmarked(&url);
+        if new {
+            store::set_bookmark(&url, Some(&tab.display_title()));
+            self.location.show_page(&tab);
+        }
+        if let Some(page) = store::bookmarks().into_iter().find(|page| page.url == url) {
+            library::edit_bookmark(self, page, new);
+        }
+    }
+
+    pub fn fill_bookmarks(&self) {
+        self.bookmarks.fill(self);
+    }
+    /// Shows changes to the bookmarks wherever they are seen.
+    pub fn bookmarks_changed(&self) {
+        self.refresh_all_tabs();
+        self.bookmarks.fill(self);
+    }
+}

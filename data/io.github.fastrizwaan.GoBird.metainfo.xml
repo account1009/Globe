@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.fastrizwaan.GoBird</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>GoBird</name>
+  <summary>Browse the web with the Ladybird engine</summary>
+  <description>
+    <p>GoBird is a web browser for GNOME. It pairs a simple interface in the style of GNOME Web with the engine of the Ladybird browser.</p>
+    <p>GoBird is an independent project, not made or endorsed by the Ladybird Browser Initiative.</p>
+  </description>
+  <launchable type="desktop-id">io.github.fastrizwaan.GoBird.desktop</launchable>
+  <developer id="io.github.fastrizwaan"><name>The GoBird contributors</name></developer>
+  <url type="homepage">https://github.com/fastrizwaan/GoBird</url>
+  <url type="bugtracker">https://github.com/fastrizwaan/GoBird/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.1.0" date="2026-12-27"/></releases>
+</component>

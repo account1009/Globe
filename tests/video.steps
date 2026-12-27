@@ -1,0 +1,12 @@
+# The page has to fill the window soon after each of these, while its video plays on.
+wait 4
+key super+Up
+wait 0.5
+shot maximized
+key super+Down
+wait 0.5
+shot restored
+wait 1
+key super+Up
+wait 0.5
+shot again

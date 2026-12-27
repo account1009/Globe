@@ -1,0 +1,8 @@
+wait 3.5
+shot scaled
+click 60 107
+text at 1.25
+wait 0.3
+click 40 265
+wait 0.8
+shot select

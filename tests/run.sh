@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs UI scenarios side by side: run.sh <output folder> <steps files...>
+here=$(dirname "$(realpath "$0")"); out=$1; shift; port=8810
+for steps; do
+  port=$((port + 1)); n=$(basename "$steps" .steps); mkdir -p "$out"
+  case $steps in *narrow*) export SCREEN=420x760 ADW_DEBUG_COLOR_SCHEME=prefer-dark;; *video*) export SCREEN=1920x1080; unset ADW_DEBUG_COLOR_SCHEME;; *dark*) unset SCREEN; export ADW_DEBUG_COLOR_SCHEME=prefer-dark;; *) unset SCREEN ADW_DEBUG_COLOR_SCHEME;; esac
+  case $steps in *scaled*) export SCALE=1.25;; *) unset SCALE;; esac
+  case $steps in *start*) url=;; *theme*) url=http://127.0.0.1:$port/theme.html;; *video*) url=http://127.0.0.1:$port/video.html;; *) url=http://127.0.0.1:$port/index.html;; esac
+  sed "s/PORT/$port/" "$steps" > "$out/$n.now"
+  (rm -rf "$out/$n/data"; python3 "$here/server.py" $port > "$out/$n.log" & server=$!
+   timeout 75 python3 "$here/desktop.py" "$out/$n" "$out/$n.now" $url > "$out/$n.out" 2>&1; kill $server) &
+done; wait
+for steps; do n=$(basename "$steps" .steps); echo "== $n"; cat "$out/$n.out" "$out/$n.log"; grep -vE 'frame_timings|^$' "$out/$n/app.log" | head -12; done

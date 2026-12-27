@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What GoBird remembers: settings, bookmarks, history and the last session. The engine keeps cookies, site data,
+//! permissions and zoom levels in its own profile.
+use gtk::glib;
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use std::{cell::RefCell, fs, path::{Path, PathBuf}};
+
+pub struct SearchEngine {
+    pub name: &'static str,
+    pub url: &'static str,
+}
+impl SearchEngine {
+    pub fn search(&self, query: &str) -> String {
+        self.url.replace("{}", &glib::Uri::escape_string(query.trim(), None, false))
+    }
+}
+pub const SEARCH_ENGINES: &[SearchEngine] = &[
+    SearchEngine { name: "DuckDuckGo", url: "https://duckduckgo.com/?q={}" },
+    SearchEngine { name: "Google", url: "https://www.google.com/search?q={}" },
+    SearchEngine { name: "Bing", url: "https://www.bing.com/search?q={}" },
+    SearchEngine { name: "Brave", url: "https://search.brave.com/search?q={}" },
+    SearchEngine { name: "Ecosia", url: "https://www.ecosia.org/search?q={}" },
+    SearchEngine { name: "Startpage", url: "https://www.startpage.com/search?q={}" },
+    SearchEngine { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search={}" },
+];
+
+#[derive(Clone, Debug)]
+pub struct Page {
+    pub url: String,
+    pub title: String,
+}
+
+struct Store {
+    settings: Value,
+    bookmarks: Vec<Page>,
+    history: Connection,
+}
+
+thread_local!(static STORE: RefCell<Option<Store>> = const { RefCell::new(None) });
+
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("GOBIRD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| glib::user_data_dir().join("gobird"))
+}
+
+fn read(name: &str) -> Option<Value> {
+    serde_json::from_slice(&fs::read(data_dir().join(name)).ok()?).ok()
+}
+
+/// Replaces a file in one step, so that a crash leaves either the old one or the new one.
+fn write(name: &str, value: &Value) {
+    let path = data_dir().join(name);
+    let temporary = path.with_extension("tmp");
+    let text = serde_json::to_vec_pretty(value).unwrap();
+    if let Err(error) = fs::write(&temporary, text).and_then(|_| fs::rename(&temporary, &path)) {
+        eprintln!("GoBird: cannot save {}: {error}", path.display());
+    }
+}
+
+fn open_history(path: &Path) -> rusqlite::Result<Connection> {
+    let database = Connection::open(path)?;
+    database.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+         CREATE TABLE IF NOT EXISTS pages (url TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
+             visits INTEGER NOT NULL DEFAULT 0, last_visit INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+         CREATE INDEX IF NOT EXISTS pages_by_visit ON pages (last_visit DESC);",
+    )?;
+    Ok(database)
+}
+
+pub fn open() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = data_dir();
+    if let Err(error) = fs::create_dir_all(&directory) {
+        eprintln!("GoBird: cannot create {}: {error}", directory.display());
+    }
+    let _ = fs::set_permissions(&directory, fs::Permissions::from_mode(0o700));
+    let history = open_history(&directory.join("history.sqlite")).unwrap_or_else(|error| {
+        eprintln!("GoBird: cannot open the history ({error}), so it only lasts until GoBird is closed");
+        open_history(Path::new(":memory:")).expect("SQLite works in memory")
+    });
+    let bookmarks = read("bookmarks.json")
+        .and_then(|value| Some(value.as_array()?.iter().filter_map(page_from_json).collect()))
+        .unwrap_or_default();
+    let settings = read("settings.json").filter(Value::is_object).unwrap_or_else(|| json!({}));
+    STORE.set(Some(Store { settings, bookmarks, history }));
+}
+
+fn with<R>(run: impl FnOnce(&mut Store) -> R) -> R {
+    STORE.with_borrow_mut(|store| run(store.as_mut().expect("the store is open")))
+}
+
+fn page_from_json(value: &Value) -> Option<Page> {
+    Some(Page { url: value["url"].as_str()?.into(), title: value["title"].as_str().unwrap_or("").into() })
+}
+
+pub fn text(key: &str) -> Option<String> {
+    with(|store| store.settings[key].as_str().map(String::from))
+}
+pub fn flag(key: &str, default: bool) -> bool {
+    with(|store| store.settings[key].as_bool().unwrap_or(default))
+}
+pub fn number(key: &str, default: i64) -> i64 {
+    with(|store| store.settings[key].as_i64().unwrap_or(default))
+}
+pub fn set(key: &str, value: impl Into<Value>) {
+    let value = value.into();
+    with(|store| {
+        if store.settings[key] != value {
+            store.settings[key] = value;
+            write("settings.json", &store.settings);
+        }
+    });
+}
+
+pub fn search_engine() -> &'static SearchEngine {
+    let name = text("search-engine");
+    SEARCH_ENGINES.iter().find(|engine| Some(engine.name) == name.as_deref()).unwrap_or(&SEARCH_ENGINES[0])
+}
+pub fn search_url(query: &str) -> String {
+    search_engine().search(query)
+}
+
+pub fn bookmarks() -> Vec<Page> {
+    with(|store| store.bookmarks.clone())
+}
+pub fn is_bookmarked(url: &str) -> bool {
+    with(|store| store.bookmarks.iter().any(|page| page.url == url))
+}
+/// Changes a bookmark where it is in the list.
+pub fn change_bookmark(url: &str, changed: Page) {
+    with(|store| {
+        if changed.url != url {
+            store.bookmarks.retain(|page| page.url != changed.url);
+        }
+        if let Some(page) = store.bookmarks.iter_mut().find(|page| page.url == url) {
+            *page = changed;
+        }
+    });
+    save_bookmarks();
+}
+pub fn set_bookmark(url: &str, title: Option<&str>) {
+    with(|store| {
+        store.bookmarks.retain(|page| page.url != url);
+        if let Some(title) = title {
+            store.bookmarks.push(Page { url: url.into(), title: title.into() });
+        }
+    });
+    save_bookmarks();
+}
+fn save_bookmarks() {
+    with(|store| {
+        let list = store.bookmarks.iter().map(|page| json!({ "url": page.url, "title": page.title })).collect();
+        write("bookmarks.json", &Value::Array(list));
+    });
+}
+
+fn log<T>(result: rusqlite::Result<T>) -> Option<T> {
+    result.inspect_err(|error| eprintln!("GoBird: history: {error}")).ok()
+}
+
+pub fn visit(url: &str, title: &str) {
+    if !url.starts_with("http") {
+        return;
+    }
+    let now = glib::real_time() / 1_000_000;
+    with(|store| log(store.history.execute(
+        "INSERT INTO pages (url, title, visits, last_visit) VALUES (?1, ?2, 1, ?3)
+         ON CONFLICT (url) DO UPDATE SET visits = visits + 1, last_visit = ?3,
+             title = CASE WHEN ?2 = '' THEN title ELSE ?2 END",
+        params![url, title, now],
+    )));
+}
+pub fn retitle(url: &str, title: &str) {
+    with(|store| log(store.history.execute("UPDATE pages SET title = ?2 WHERE url = ?1", params![url, title])));
+}
+
+fn query(sql: &str, parameters: impl rusqlite::Params) -> Vec<(Page, i64)> {
+    with(|store| {
+        let run = || -> rusqlite::Result<Vec<_>> {
+            store.history.prepare_cached(sql)?
+                .query_map(parameters, |row| Ok((Page { url: row.get(0)?, title: row.get(1)? }, row.get(2)?)))?
+                .collect()
+        };
+        log(run()).unwrap_or_default()
+    })
+}
+
+/// The pages whose address or title has every word of the text, with the time of the last visit.
+pub fn search_history(text: &str, limit: i64) -> Vec<(Page, i64)> {
+    let words: Vec<String> = text.split_whitespace()
+        .map(|word| format!("%{}%", word.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
+        .collect();
+    let filter: String = (1..=words.len()).map(|i| format!(" AND (url LIKE ?{i} ESCAPE '\\' OR title LIKE ?{i} ESCAPE '\\')")).collect();
+    query(&format!("SELECT url, title, last_visit FROM pages WHERE 1{filter} ORDER BY last_visit DESC LIMIT {limit}"), rusqlite::params_from_iter(words))
+}
+/// The same for the location entry, with the pages that are visited most in front.
+pub fn suggest(text: &str, limit: usize) -> Vec<Page> {
+    let mut found = search_history(text, 200);
+    let ranks: Vec<(Page, i64)> = query("SELECT url, title, visits FROM pages ORDER BY visits DESC LIMIT 500", []);
+    let visits = |page: &Page| ranks.iter().find(|other| other.0.url == page.url).map_or(0, |other| other.1);
+    found.sort_by_key(|(page, _)| std::cmp::Reverse(visits(page)));
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    let matches = |page: &Page| {
+        let haystack = format!("{} {}", page.url, page.title).to_lowercase();
+        words.iter().all(|word| haystack.contains(word))
+    };
+    let mut result: Vec<Page> = bookmarks().into_iter().filter(matches).take(3).collect();
+    for (page, _) in found {
+        if result.len() >= limit {
+            break;
+        }
+        if !result.iter().any(|other| other.url == page.url) {
+            result.push(page);
+        }
+    }
+    result
+}
+pub fn most_visited(limit: usize) -> Vec<Page> {
+    let mut sites = Vec::<Page>::new();
+    for (page, _) in query("SELECT url, title, visits FROM pages ORDER BY visits DESC, last_visit DESC LIMIT 200", []) {
+        let host = host(&page.url);
+        if !sites.iter().any(|other| self::host(&other.url) == host) {
+            sites.push(page);
+        }
+        if sites.len() == limit {
+            break;
+        }
+    }
+    sites
+}
+pub fn forget(url: &str) {
+    with(|store| log(store.history.execute("DELETE FROM pages WHERE url = ?1", [url])));
+}
+/// Forgets the pages visited since a time, in seconds.
+pub fn forget_since(time: i64) {
+    with(|store| log(store.history.execute("DELETE FROM pages WHERE last_visit >= ?1", [time])));
+}
+
+pub fn host(url: &str) -> String {
+    glib::Uri::parse(url, glib::UriFlags::NONE).ok().and_then(|uri| uri.host())
+        .map(|host| host.strip_prefix("www.").unwrap_or(&host).to_string())
+        .unwrap_or_default()
+}
+
+pub fn save_session(windows: &[(Vec<Page>, u32)]) {
+    let list = windows.iter().map(|(tabs, selected)| {
+        let tabs: Vec<_> = tabs.iter().map(|page| json!({ "url": page.url, "title": page.title })).collect();
+        json!({ "tabs": tabs, "selected": selected })
+    }).collect();
+    write("session.json", &Value::Array(list));
+}
+pub fn last_session() -> Vec<(Vec<Page>, u32)> {
+    let Some(Value::Array(windows)) = read("session.json") else { return Vec::new() };
+    windows.iter().filter_map(|window| {
+        let tabs: Vec<_> = window["tabs"].as_array()?.iter().filter_map(page_from_json).collect();
+        (!tabs.is_empty()).then(|| (tabs, window["selected"].as_u64().unwrap_or(0) as u32))
+    }).collect()
+}

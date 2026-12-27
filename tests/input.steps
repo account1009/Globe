@@ -1,0 +1,27 @@
+wait 3.5
+click 60 107
+key ctrl+shift+u
+wait 0.2
+text e9
+wait 0.4
+shot pagecomposing
+key Return
+wait 0.5
+text x
+key dead_acute
+text e
+wait 0.4
+shot page
+key ctrl+l
+key ctrl+shift+u
+wait 0.2
+text e9
+key Return
+wait 0.4
+text in
+wait 0.3
+shot address
+key BackSpace
+key BackSpace
+wait 0.5
+shot shrunk

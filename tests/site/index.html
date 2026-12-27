@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset="utf-8"><title>GoBird Test</title><link rel="icon" href="icon.png">
+<style>body{margin:0;font:16px sans-serif}.r{height:40px;padding:4px 10px;box-sizing:border-box}button,select,input,a{height:28px}</style>
+<div class="r"><a href="second.html">second page</a> &nbsp; <a href="second.html" target="_blank">blank tab</a> &nbsp; <a href="file.bin" download="report.bin">download</a></div>
+<div class="r"><input id="t" oninput="log('input '+value)" placeholder="type"></div>
+<div class="r"><button onclick="alert('Hello <b>alert</b>');log('alert done')">alert</button></div>
+<div class="r"><button onclick="log('confirm '+confirm('Sure?'))">confirm</button></div>
+<div class="r"><button onclick="log('prompt '+prompt('Name?','bird'))">prompt</button></div>
+<div class="r"><select onchange="log('select '+value)"><option>one<option>two<option disabled>three<option>four</select></div>
+<div class="r"><button onclick="navigator.clipboard.writeText('from page').then(()=>log('copied'))">copy</button></div>
+<div class="r"><button onclick="document.body.requestFullscreen()">fullscreen</button></div>
+<div class="r"><input type="date" onchange="log('date '+value)"></div>
+<div class="r"><input type="color" oninput="log('color '+value)"></div>
+<div class="r"><button onclick="onbeforeunload=e=>{e.preventDefault();return 'x'};log('guarded')">guard</button></div>
+<div class="r"><button onclick="location='/auth'">auth</button></div>
+<div class="r"><button onclick="Notification.requestPermission().then(r=>log('permission '+r))">notify</button></div>
+<div class="r"><input type="file" onchange="log('file '+files[0].name)"></div>
+<pre id="log" style="position:fixed;right:20px;top:0;width:420px;font-size:15px"></pre>
+<div style="height:3000px;background:linear-gradient(#fff,#8cf)"></div><p>the end of the page</p>
+<script>function log(t){document.getElementById('log').textContent+=t+'\n';fetch('/log?'+encodeURIComponent(t))}
+addEventListener('keydown',e=>{if(e.ctrlKey&&e.key=='k'){e.preventDefault();log('page got ctrl+k')}});
+addEventListener('scroll',()=>{clearTimeout(window.s);window.s=setTimeout(()=>log('scrolled '+(scrollY>0)),200)})</script>

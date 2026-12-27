@@ -1,0 +1,51 @@
+wait 3
+key ctrl+comma
+wait 0.8
+click 600 713
+wait 0.5
+key Down
+key Return
+wait 0.7
+sh python3 -c "import json;print(json.load(open('$OUT/data/engine/config/Settings.json'))['dnsSettings'])"
+click 600 713
+wait 0.5
+key End
+key Return
+wait 0.7
+text http://bad
+key Return
+wait 0.5
+shot invalid
+sh python3 -c "import json;print(json.load(open('$OUT/data/engine/config/Settings.json'))['dnsSettings'])"
+key ctrl+a
+text dns.google
+key Return
+wait 0.7
+shot custom
+sh python3 -c "import json;print(json.load(open('$OUT/data/engine/config/Settings.json'))['dnsSettings'])"
+key Escape
+wait 0.5
+key ctrl+l
+text https://example.com
+key Return
+wait 3
+shot loaded
+sh grep -h 'Setting DNS' $OUT/app.log | sed 's/.*Setting/Setting/' | uniq
+key ctrl+comma
+wait 0.8
+click 828 659
+wait 0.7
+shot off
+key Escape
+wait 0.5
+key ctrl+q
+wait 2
+start https://example.com
+wait 4
+shot off_restarted
+sh python3 -c "import json;print(json.load(open('$OUT/data/engine/config/Settings.json'))['dnsSettings'])"
+key ctrl+l
+text about:settings
+key Return
+wait 2.5
+shot engine_settings

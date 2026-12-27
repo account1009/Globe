@@ -1,0 +1,43 @@
+wait 4
+click 150 60
+wait 1.5
+shot blank
+key ctrl+Tab
+wait 0.6
+click 50 101
+wait 1.2
+shot second
+key alt+Left
+wait 1.2
+click 235 101
+wait 2
+shot download
+sh ls -l $OUT/downloads
+click 45 384
+wait 1.5
+shot full
+key Escape
+wait 1
+shot unfull
+key ctrl+d
+wait 0.8
+key Escape
+wait 0.5
+key ctrl+shift+o
+wait 1
+shot overview
+key Escape
+wait 0.5
+key ctrl+comma
+wait 1
+shot prefs
+key Escape
+wait 0.5
+key ctrl+h
+wait 1
+shot history
+key Escape
+wait 0.5
+key ctrl+q
+wait 3
+sh ls $OUT/data; cat $OUT/data/session.json $OUT/data/bookmarks.json

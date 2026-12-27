@@ -1,0 +1,98 @@
+# Builds and tests both packages, for the other workflows.
+name: Build
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Another version of Ladybird to build with
+        type: string
+        default: ""
+      commit:
+        description: The commit of that version in Ladybird's flatpak repository
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use another engine
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: scripts/update-engine.sh "$VERSION" "$COMMIT"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak binutils python3-venv desktop-file-utils appstream \
+            xvfb imagemagick libgl1 libegl1 libgles2 libgl1-mesa-dri mesa-vulkan-drivers libx11-xcb1
+          # Ubuntu does not let programs make sandboxes otherwise, which flatpak needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Check the desktop files
+        run: |
+          desktop-file-validate data/*.desktop
+          appstreamcli validate --no-net data/*.metainfo.xml
+
+      - name: Install the GNOME SDK
+        run: |
+          flatpak install --user --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
+            org.freedesktop.Sdk.Extension.llvm22//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
+
+      # What setup-engine.sh makes only changes with the scripts, so it is kept. That also saves downloads from Ladybird.
+      - name: Restore the engine
+        id: engine
+        uses: actions/cache@v6
+        with:
+          path: |
+            engine
+            third_party/ladybird
+            build/gen
+            build/tools
+            build/venv
+          key: engine-${{ hashFiles('scripts/setup-engine.sh', 'scripts/gen-*', 'scripts/make-relocatable.sh') }}
+
+      - name: Set up the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: scripts/setup-engine.sh --get-engine
+
+      - name: Test
+        run: scripts/sdk.sh 'cargo test --locked'
+
+      - name: Build the flatpak
+        run: packaging/flatpak/build.sh --bundle
+
+      - name: Build the AppImage
+        run: packaging/appimage/build.sh
+
+      - name: Load a page in the AppImage
+        run: tests/smoke.sh build/smoke build/GoBird-x86_64.AppImage --appimage-extract-and-run
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-test
+          path: |
+            build/smoke/*.log
+            build/smoke/screen.png
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GoBird-flatpak
+          path: build/GoBird-x86_64.flatpak
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GoBird-AppImage
+          path: build/GoBird-x86_64.AppImage
+          if-no-files-found: error

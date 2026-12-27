@@ -1,0 +1,35 @@
+wait 3.5
+key ctrl+l
+text 127.0.0.1:PORT/second.html
+key alt+Return
+wait 1.5
+shot new_tab
+click 924 22 0x112
+wait 1.5
+shot duplicated
+sh printf 'http://127.0.0.1:PORT/index.html' | wl-copy 2>/dev/null; true
+key ctrl+l
+click 400 22 0x111
+wait 0.8
+shot entry_menu
+key Escape
+key Escape
+wait 0.4
+click 267 22
+wait 0.7
+click 237 190
+wait 1
+shot security
+key Escape
+wait 0.5
+key ctrl+l
+text gob
+wait 0.5
+key Down
+key Down
+wait 0.3
+shot chosen
+key Escape
+key ctrl+q
+wait 3
+sh cat $OUT/data/session.json

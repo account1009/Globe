@@ -1,0 +1,15 @@
+wait 3.5
+key ctrl+q
+wait 1.5
+start --private-window
+wait 3
+key ctrl+q
+wait 2
+sh grep -c index.html $OUT/data/session.json
+start --new-window
+wait 3
+shot both
+wait 1
+key ctrl+q
+wait 2
+sh grep -c index.html $OUT/data/session.json

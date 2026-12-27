@@ -1,0 +1,28 @@
+.location { border-radius: 9px; }
+.location .linked > button, .location .linked > menubutton > button { min-height: 34px; padding-top: 0; padding-bottom: 0; margin: 0; }
+.location .linked > button.image-button, .location .site-menu > button { min-width: 34px; padding-left: 0; padding-right: 0; }
+.location .linked > button.address { padding: 0 6px; }
+.location progressbar, .location progressbar > trough, .location progressbar > trough > progress { min-height: 2px; }
+.location progressbar { margin: 0 9px; }
+.narrow .location { font-size: smaller; }
+.zoom-controls { margin-bottom: 6px; }
+popover.suggestions > contents { padding: 6px; }
+popover.suggestions list { background: none; }
+popover.suggestions row { padding: 9px 12px; border-radius: 9px; }
+popover.suggestions row:hover { background-color: alpha(currentColor, .04); }
+popover.suggestions row:selected { background-color: alpha(currentColor, .1); color: inherit; }
+.link-status { padding: 4px 10px; border-radius: 0 9px 0 0; font-size: smaller; }
+button.site { padding: 18px 12px; }
+page { background-color: var(--view-bg-color); }
+.start-page:focus { outline: none; }
+
+window.incognito { --incognito: #e6effb; --incognito-inactive: #edf2f8; }
+window.incognito.dark { --incognito: #232e47; --incognito-inactive: #1d2536; }
+window.incognito .top-bar.raised, window.incognito .bottom-bar.raised { background-color: var(--incognito); }
+window.incognito .top-bar.raised:backdrop, window.incognito .bottom-bar.raised:backdrop { background-color: var(--incognito-inactive); }
+window.incognito .top-bar.raised {
+  background-image: cross-fade(10% -gtk-icontheme("user-not-tracked-symbolic"), image(transparent));
+  background-size: 64px 64px;
+  background-position: 160px -9px;
+  background-repeat: no-repeat;
+}

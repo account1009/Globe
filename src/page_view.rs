@@ -1,0 +1,610 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The widget that shows a page's frames and passes input on to it.
+use crate::{engine::{self, Frame}, ffi, shortcuts};
+use adw::subclass::prelude::*;
+use gtk::{gdk, glib, graphene, gsk, prelude::*};
+use std::{cell::{Cell, RefCell}, collections::VecDeque, time::{Duration, Instant}};
+
+const PRECISE_ONGOING: i32 = 1;
+const PRECISE_MOMENTUM: i32 = 2;
+const PRECISE_ENDED: i32 = 3;
+/// How many device-independent pixels one notch of a wheel scrolls.
+const NOTCH: f64 = 120.0;
+/// How long a page gets to show a new size by itself, and then between the times that GoBird asks for it.
+const RESIZE_WAIT: Duration = Duration::from_millis(100);
+const REPAINT_WAIT: Duration = Duration::from_millis(500);
+const BUFFER_WAIT: Duration = Duration::from_millis(30);
+const REPAINT_TRIES: u32 = 6;
+const FRAME_RATE: f64 = 60.0;
+/// The frame rate while a page is late to show its new size.
+const LATE_FRAME_RATE: f64 = 1.0;
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct PageView {
+        pub view: Cell<u64>,
+        pub frame: RefCell<Option<Frame>>,
+        pub viewport: Cell<(i32, i32, f64)>,
+        /// When the page last got a size or was asked to paint at it, and how often it was asked.
+        pub asked_for_size: Cell<Option<(Instant, u32)>>,
+        pub pointer: Cell<(f64, f64)>,
+        pub buttons: Cell<u32>,
+        pub last_click: Cell<Option<(Instant, u32, f64, f64, i32)>>,
+        pub momentum: Cell<Option<gtk::TickCallbackId>>,
+        /// Whether the page itself fills the screen, which Escape always ends.
+        pub fills_screen: Cell<bool>,
+        pub im: RefCell<Option<gtk::IMMulticontext>>,
+        pub im_enabled: Cell<bool>,
+        pub im_filtering: Cell<bool>,
+        pub im_composing: Cell<bool>,
+        pub im_committed: RefCell<Option<String>>,
+        pub pressed: RefCell<Vec<u32>>,
+        pub sent_keys: RefCell<VecDeque<(u64, u32, gdk::ModifierType)>>,
+        pub next_input: Cell<u64>,
+        pub on_shortcut: RefCell<Option<Box<dyn Fn(u32, gdk::ModifierType)>>>,
+        pub on_frame: RefCell<Option<Box<dyn Fn()>>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for PageView {
+        const NAME: &'static str = "GoBirdPageView";
+        type Type = super::PageView;
+        type ParentType = gtk::Widget;
+
+        fn class_init(class: &mut Self::Class) {
+            class.set_css_name("page");
+            class.set_accessible_role(gtk::AccessibleRole::Document);
+        }
+    }
+
+    impl ObjectImpl for PageView {
+        fn constructed(&self) {
+            self.parent_constructed();
+            let widget = self.obj();
+            widget.set_focusable(true);
+            widget.set_hexpand(true);
+            widget.set_vexpand(true);
+            widget.set_overflow(gtk::Overflow::Hidden);
+            widget.add_input();
+        }
+    }
+
+    impl WidgetImpl for PageView {
+        fn measure(&self, orientation: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
+            let natural = if orientation == gtk::Orientation::Horizontal { 800 } else { 600 };
+            (0, natural, -1, -1)
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.parent_size_allocate(width, height, baseline);
+            self.obj().update_viewport();
+            // Menus and lists of the page are children, which a widget without a layout manager has to place itself.
+            let mut child = self.obj().first_child();
+            while let Some(widget) = child {
+                child = widget.next_sibling();
+                if let Ok(popover) = widget.downcast::<gtk::Popover>() {
+                    popover.present();
+                }
+            }
+        }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let widget = self.obj();
+            let (width, height) = (widget.width() as f32, widget.height() as f32);
+            let Some(frame) = self.frame.borrow().clone() else { return };
+            // A frame keeps its size until the page has painted one of the new size, rather than being stretched.
+            let scale = widget.scale() as f32;
+            // With a fractional scale the page can begin between two pixels of the screen, which would blur it.
+            if let Some(native) = widget.native()
+                && let Some(origin) = widget.compute_point(&native, &graphene::Point::zero())
+            {
+                let (left, top) = native.surface_transform();
+                let shift = |at: f64| (((at * scale as f64).round() - at * scale as f64) / scale as f64) as f32;
+                snapshot.translate(&graphene::Point::new(shift(origin.x() as f64 + left), shift(origin.y() as f64 + top)));
+            }
+            let bounds = graphene::Rect::new(0.0, 0.0, frame.texture.width() as f32 / scale, frame.texture.height() as f32 / scale);
+            let painted = graphene::Rect::new(0.0, 0.0, (frame.width as f32 / scale).min(width), (frame.height as f32 / scale).min(height));
+            snapshot.push_clip(&painted);
+            snapshot.append_scaled_texture(&frame.texture, gsk::ScalingFilter::Linear, &bounds);
+            snapshot.pop();
+        }
+
+        fn map(&self) {
+            self.parent_map();
+            let view = self.view.get();
+            if view != 0 {
+                unsafe { ffi::gb_view_set_visible(view, true) };
+            }
+            self.obj().update_viewport();
+        }
+
+        fn unmap(&self) {
+            let view = self.view.get();
+            if view != 0 {
+                unsafe { ffi::gb_view_set_visible(view, false) };
+            }
+            self.obj().stop_momentum();
+            self.parent_unmap();
+        }
+
+        fn realize(&self) {
+            self.parent_realize();
+            let widget = self.obj();
+            if let Some(surface) = widget.native().and_then(|native| native.surface()) {
+                surface.connect_scale_notify(glib::clone!(#[weak] widget, move |_| {
+                    widget.update_viewport();
+                    widget.queue_draw();
+                }));
+            }
+            if let Some(im) = &*self.im.borrow() {
+                im.set_client_widget(Some(&*widget));
+            }
+        }
+
+        fn unrealize(&self) {
+            if let Some(im) = &*self.im.borrow() {
+                im.set_client_widget(gtk::Widget::NONE);
+            }
+            self.parent_unrealize();
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct PageView(ObjectSubclass<imp::PageView>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Default for PageView {
+    fn default() -> Self {
+        glib::Object::new()
+    }
+}
+
+fn modifiers(state: gdk::ModifierType) -> u32 {
+    let mut result = 0;
+    for (flag, bit) in [
+        (gdk::ModifierType::ALT_MASK, 1),
+        (gdk::ModifierType::CONTROL_MASK, 2),
+        (gdk::ModifierType::SHIFT_MASK, 4),
+        (gdk::ModifierType::SUPER_MASK, 8),
+    ] {
+        if state.contains(flag) {
+            result |= bit;
+        }
+    }
+    result
+}
+
+fn button_bit(button: u32) -> u32 {
+    match button {
+        1 => 1,
+        3 => 2,
+        2 => 4,
+        8 => 8,
+        9 => 16,
+        _ => 0,
+    }
+}
+
+impl PageView {
+    pub fn view(&self) -> u64 {
+        self.imp().view.get()
+    }
+
+    /// The scale of the monitor, which can be a fraction.
+    pub fn scale(&self) -> f64 {
+        self.native().and_then(|native| native.surface()).map_or(1.0, |surface| surface.scale())
+    }
+
+    pub fn attach(&self, view: u64) {
+        let imp = self.imp();
+        imp.view.set(view);
+        imp.viewport.set((0, 0, 0.0));
+        engine::show_frames(view, glib::clone!(#[weak(rename_to = widget)] self, move |frame| {
+            widget.imp().frame.replace(Some(frame));
+            widget.check_size();
+            widget.queue_draw();
+            if let Some(callback) = &*widget.imp().on_frame.borrow() {
+                callback();
+            }
+        }));
+        self.update_viewport();
+        unsafe {
+            ffi::gb_view_set_visible(view, self.is_mapped());
+            ffi::gb_view_set_focus(view, self.has_focus());
+        }
+    }
+
+    pub fn detach(&self) {
+        let view = self.imp().view.replace(0);
+        self.imp().frame.replace(None);
+        self.imp().asked_for_size.set(None);
+        self.stop_momentum();
+        if view != 0 {
+            engine::destroy_view(view);
+        }
+        self.queue_draw();
+    }
+
+    pub fn fills_screen(&self) -> bool {
+        self.imp().fills_screen.get()
+    }
+    pub fn set_fills_screen(&self, fills: bool) {
+        self.imp().fills_screen.set(fills);
+    }
+
+    pub fn texture(&self) -> Option<gdk::Texture> {
+        self.imp().frame.borrow().as_ref().map(|frame| frame.texture.clone())
+    }
+
+    /// Calls back for a key that the page made no use of.
+    pub fn connect_shortcut(&self, callback: impl Fn(u32, gdk::ModifierType) + 'static) {
+        self.imp().on_shortcut.replace(Some(Box::new(callback)));
+    }
+
+    pub fn connect_frame(&self, callback: impl Fn() + 'static) {
+        self.imp().on_frame.replace(Some(Box::new(callback)));
+    }
+
+    pub fn key_was_unhandled(&self, input: u64) {
+        let key = {
+            let mut sent = self.imp().sent_keys.borrow_mut();
+            sent.iter().position(|key| key.0 == input).and_then(|index| sent.remove(index))
+        };
+        if let (Some((_, key, state)), Some(callback)) = (key, &*self.imp().on_shortcut.borrow()) {
+            callback(key, state);
+        }
+    }
+
+    pub fn set_input_method(&self, enabled: bool, x: i64, y: i64, height: i64) {
+        let imp = self.imp();
+        let scale = self.scale();
+        if let Some(im) = &*imp.im.borrow() {
+            if imp.im_enabled.replace(enabled) != enabled {
+                if enabled && self.has_focus() {
+                    im.focus_in();
+                } else {
+                    im.focus_out();
+                    im.reset();
+                }
+            }
+            let place = |value: i64| (value as f64 / scale) as i32;
+            im.set_cursor_location(&gdk::Rectangle::new(place(x), place(y), 1, place(height).max(1)));
+        }
+    }
+
+    fn update_viewport(&self) {
+        let imp = self.imp();
+        let view = imp.view.get();
+        if view == 0 || self.width() == 0 || self.height() == 0 {
+            return;
+        }
+        let scale = self.scale();
+        let size = |length: i32| (length as f64 * scale).round() as i32;
+        let viewport = (size(self.width()), size(self.height()), scale);
+        if imp.viewport.replace(viewport) != viewport {
+            unsafe { ffi::gb_view_set_viewport(view, viewport.0, viewport.1, scale) };
+            self.await_size();
+        }
+    }
+
+    fn await_size(&self) {
+        self.stop_awaiting_size();
+        self.imp().asked_for_size.set(Some((Instant::now(), 0)));
+    }
+
+    fn stop_awaiting_size(&self) {
+        if let Some((_, tries)) = self.imp().asked_for_size.take()
+            && tries > 0
+        {
+            unsafe { ffi::gb_view_set_frame_rate(self.view(), FRAME_RATE) };
+        }
+    }
+
+    /// Sees to it that the page shows its new size. While a video plays, the engine can drop the page's frame of the new
+    /// size for one of the video's at the old size, and stay at that until the page changes by itself.
+    fn check_size(&self) {
+        let imp = self.imp();
+        let Some((asked, tries)) = imp.asked_for_size.get() else { return };
+        let (width, height, _) = imp.viewport.get();
+        if imp.frame.borrow().as_ref().is_some_and(|frame| (frame.width, frame.height) == (width, height)) || tries == REPAINT_TRIES {
+            self.stop_awaiting_size();
+        } else if asked.elapsed() > if tries == 0 { RESIZE_WAIT } else { REPAINT_WAIT } {
+            imp.asked_for_size.set(Some((Instant::now(), tries + 1)));
+            // Fewer frames of a video leave the page's own frame the time to get ready.
+            if tries == 0 {
+                unsafe { ffi::gb_view_set_frame_rate(self.view(), LATE_FRAME_RATE) };
+            }
+            // The engine has two buffers, and GTK holds both until it has drawn the frame that just came. A page that
+            // paints before that has to wait for the next frame, which is far away now.
+            glib::timeout_add_local_once(BUFFER_WAIT, glib::clone!(#[weak(rename_to = widget)] self, move || widget.repaint_late_page()));
+        }
+    }
+
+    fn repaint_late_page(&self) {
+        let (view, (width, height, scale)) = (self.view(), self.imp().viewport.get());
+        if view != 0 && self.imp().asked_for_size.get().is_some_and(|(_, tries)| tries > 0) {
+            // Another scale has the page paint everything without a resize that its scripts would hear of.
+            unsafe {
+                ffi::gb_view_set_viewport(view, width, height, scale * (1.0 + 1e-9));
+                ffi::gb_view_set_viewport(view, width, height, scale);
+            }
+        }
+    }
+
+    fn send_mouse(&self, kind: i32, button: u32, state: gdk::ModifierType, clicks: i32) {
+        let imp = self.imp();
+        let view = imp.view.get();
+        if view == 0 {
+            return;
+        }
+        let scale = self.scale();
+        let (x, y) = imp.pointer.get();
+        unsafe { ffi::gb_view_mouse(view, kind, x * scale, y * scale, button, imp.buttons.get(), modifiers(state), clicks) };
+    }
+
+    fn send_scroll(&self, dx: f64, dy: f64, precise: bool, phase: i32, state: gdk::ModifierType) {
+        let view = self.view();
+        if view == 0 {
+            return;
+        }
+        let scale = self.scale();
+        let (x, y) = self.imp().pointer.get();
+        unsafe { ffi::gb_view_scroll(view, x * scale, y * scale, dx * scale, dy * scale, precise, phase, modifiers(state)) };
+    }
+
+    fn stop_momentum(&self) {
+        if let Some(id) = self.imp().momentum.take() {
+            id.remove();
+            self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+        }
+    }
+
+    /// Lets a flick on a touchpad run out, as other GTK views do.
+    fn start_momentum(&self, velocity_x: f64, velocity_y: f64) {
+        self.stop_momentum();
+        if velocity_x.hypot(velocity_y) < 50.0 {
+            self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+            return;
+        }
+        const FRICTION: f64 = 4.0;
+        let state = Cell::new((Instant::now(), velocity_x, velocity_y));
+        let id = self.add_tick_callback(move |widget, _| {
+            let (last, x, y) = state.get();
+            let elapsed = last.elapsed().as_secs_f64().min(0.05);
+            widget.send_scroll(x * elapsed, y * elapsed, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
+            let decay = (-FRICTION * elapsed).exp();
+            let (x, y) = (x * decay, y * decay);
+            state.set((Instant::now(), x, y));
+            if x.hypot(y) < 15.0 {
+                widget.imp().momentum.take().map(std::mem::forget);
+                widget.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+        self.imp().momentum.set(Some(id));
+    }
+
+    fn count_clicks(&self, button: u32) -> i32 {
+        let settings = self.settings();
+        let limit = Duration::from_millis(settings.gtk_double_click_time().max(0) as u64);
+        let reach = settings.gtk_double_click_distance() as f64;
+        let (x, y) = self.imp().pointer.get();
+        let clicks = match self.imp().last_click.get() {
+            Some((at, last, px, py, count)) if last == button && at.elapsed() < limit && (x - px).abs() <= reach && (y - py).abs() <= reach => count % 3 + 1,
+            _ => 1,
+        };
+        self.imp().last_click.set(Some((Instant::now(), button, x, y, clicks)));
+        clicks
+    }
+
+    fn send_key(&self, down: bool, key: gdk::Key, code: u32, state: gdk::ModifierType) {
+        use glib::translate::IntoGlib;
+        let imp = self.imp();
+        let keyval = key.into_glib();
+        let repeat = {
+            let mut pressed = imp.pressed.borrow_mut();
+            let held = pressed.contains(&code);
+            if down && !held {
+                pressed.push(code);
+            } else if !down {
+                pressed.retain(|other| *other != code);
+            }
+            down && held
+        };
+        let unmodified = self.display().translate_key(code, gdk::ModifierType::empty(), 0).map_or(0, |key| key.0.into_glib());
+        let input = imp.next_input.get() + 1;
+        imp.next_input.set(input);
+        if down {
+            let mut sent = imp.sent_keys.borrow_mut();
+            sent.push_back((input, keyval, state));
+            if sent.len() > 64 {
+                sent.pop_front();
+            }
+        }
+        unsafe { ffi::gb_view_key(imp.view.get(), input, down, keyval, code, unmodified, modifiers(state), repeat) };
+    }
+
+    /// Lets the input method see a key first. Returns whether it kept the key to itself.
+    fn filter_key(&self, controller: &gtk::EventControllerKey, key: gdk::Key) -> bool {
+        let imp = self.imp();
+        if !imp.im_enabled.get() {
+            return false;
+        }
+        let (Some(event), Some(im)) = (controller.current_event(), imp.im.borrow().clone()) else { return false };
+        imp.im_committed.replace(None);
+        imp.im_filtering.set(true);
+        let kept = im.filter_keypress(&event);
+        imp.im_filtering.set(false);
+        match imp.im_committed.take() {
+            // The text of the key itself goes to the page as a key, so that it hears of the key press.
+            Some(text) if key.to_unicode().is_some_and(|c| text == c.to_string()) => false,
+            Some(text) => {
+                unsafe { ffi::gb_view_ime_commit(imp.view.get(), engine::c(&text).as_ptr()) };
+                true
+            }
+            None => kept,
+        }
+    }
+
+    fn add_input(&self) {
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(glib::clone!(#[weak(rename_to = widget)] self, move |controller, x, y| {
+            if widget.imp().pointer.replace((x, y)) != (x, y) {
+                widget.send_mouse(2, 0, controller.current_event_state(), 0);
+            }
+        }));
+        motion.connect_enter(glib::clone!(#[weak(rename_to = widget)] self, move |controller, x, y| {
+            widget.imp().pointer.set((x, y));
+            widget.send_mouse(2, 0, controller.current_event_state(), 0);
+        }));
+        motion.connect_leave(glib::clone!(#[weak(rename_to = widget)] self, move |controller| {
+            widget.send_mouse(3, 0, controller.current_event_state(), 0);
+        }));
+        self.add_controller(motion);
+
+        // A click gesture gives up on a press that turns into a drag, but a page must hear of every release.
+        let buttons = gtk::EventControllerLegacy::new();
+        buttons.connect_event(glib::clone!(#[weak(rename_to = widget)] self, #[upgrade_or] glib::Propagation::Proceed, move |_, event| {
+            let Some(event) = event.downcast_ref::<gdk::ButtonEvent>() else { return glib::Propagation::Proceed };
+            let (button, bit) = (event.button(), button_bit(event.button()));
+            let imp = widget.imp();
+            if imp.view.get() == 0 || bit == 0 {
+                return glib::Propagation::Proceed;
+            }
+            if let (Some((x, y)), Some(native)) = (event.position(), widget.native()) {
+                let (left, top) = native.surface_transform();
+                let point = graphene::Point::new((x - left) as f32, (y - top) as f32);
+                if let Some(point) = native.compute_point(&widget, &point) {
+                    imp.pointer.set((point.x() as f64, point.y() as f64));
+                }
+            }
+            if event.event_type() == gdk::EventType::ButtonPress {
+                widget.stop_momentum();
+                widget.grab_focus();
+                imp.buttons.set(imp.buttons.get() | bit);
+                let clicks = widget.count_clicks(button);
+                widget.send_mouse(0, bit, event.modifier_state(), clicks);
+            } else {
+                imp.buttons.set(imp.buttons.get() & !bit);
+                let clicks = imp.last_click.get().map_or(1, |click| click.4);
+                widget.send_mouse(1, bit, event.modifier_state(), clicks);
+            }
+            glib::Propagation::Stop
+        }));
+        self.add_controller(buttons);
+
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::KINETIC);
+        scroll.connect_scroll(glib::clone!(#[weak(rename_to = widget)] self, #[upgrade_or] glib::Propagation::Proceed, move |controller, dx, dy| {
+            widget.stop_momentum();
+            let state = controller.current_event_state();
+            if controller.unit() == gdk::ScrollUnit::Surface {
+                widget.send_scroll(dx, dy, true, PRECISE_ONGOING, state);
+            } else if state.contains(gdk::ModifierType::SHIFT_MASK) && dx == 0.0 {
+                widget.send_scroll(dy * NOTCH, 0.0, false, 0, state);
+            } else {
+                widget.send_scroll(dx * NOTCH, dy * NOTCH, false, 0, state);
+            }
+            glib::Propagation::Stop
+        }));
+        scroll.connect_decelerate(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| widget.start_momentum(x, y)));
+        self.add_controller(scroll);
+
+        let pinch = gtk::GestureZoom::new();
+        let last = std::rc::Rc::new(Cell::new(1.0));
+        pinch.connect_begin(glib::clone!(#[strong] last, move |_, _| last.set(1.0)));
+        pinch.connect_scale_changed(glib::clone!(#[weak(rename_to = widget)] self, move |gesture, scale| {
+            let before = last.replace(scale);
+            let (x, y) = gesture.bounding_box_center().unwrap_or(widget.imp().pointer.get());
+            let ratio = widget.scale();
+            unsafe { ffi::gb_view_pinch(widget.view(), x * ratio, y * ratio, scale / before - 1.0, before != 1.0) };
+        }));
+        self.add_controller(pinch);
+
+        // A finger on a touchscreen drags the page.
+        let touch = gtk::GestureDrag::builder().touch_only(true).build();
+        let moved = std::rc::Rc::new(Cell::new((0.0, 0.0)));
+        touch.connect_drag_begin(glib::clone!(#[weak(rename_to = widget)] self, #[strong] moved, move |_, x, y| {
+            widget.imp().pointer.set((x, y));
+            moved.set((0.0, 0.0));
+        }));
+        touch.connect_drag_update(glib::clone!(#[weak(rename_to = widget)] self, #[strong] moved, move |_, x, y| {
+            let before = moved.replace((x, y));
+            widget.send_scroll(before.0 - x, before.1 - y, true, PRECISE_ONGOING, gdk::ModifierType::empty());
+        }));
+        touch.connect_drag_end(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| {
+            if x.hypot(y) < 8.0 {
+                widget.grab_focus();
+                for kind in [2, 0, 1] {
+                    widget.send_mouse(kind, if kind == 2 { 0 } else { 1 }, gdk::ModifierType::empty(), 1);
+                }
+            } else {
+                widget.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+            }
+        }));
+        self.add_controller(touch);
+
+        let im = gtk::IMMulticontext::new();
+        im.connect_commit(glib::clone!(#[weak(rename_to = widget)] self, move |_, text| {
+            let imp = widget.imp();
+            if imp.im_filtering.get() && !imp.im_composing.get() {
+                imp.im_committed.borrow_mut().get_or_insert_default().push_str(text);
+            } else {
+                unsafe { ffi::gb_view_ime_commit(imp.view.get(), engine::c(text).as_ptr()) };
+            }
+        }));
+        im.connect_preedit_changed(glib::clone!(#[weak(rename_to = widget)] self, move |im| {
+            let (text, _, _) = im.preedit_string();
+            widget.imp().im_composing.set(!text.is_empty());
+            unsafe { ffi::gb_view_ime_preedit(widget.view(), engine::c(&text).as_ptr()) };
+        }));
+        self.imp().im.replace(Some(im));
+
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(glib::clone!(#[weak(rename_to = widget)] self, #[upgrade_or] glib::Propagation::Proceed, move |controller, key, code, state| {
+            if key == gdk::Key::Escape && widget.imp().fills_screen.get() {
+                let _ = widget.activate_action("win.leave-fullscreen", None);
+                return glib::Propagation::Stop;
+            }
+            if widget.view() == 0 || shortcuts::is_reserved(key, state) {
+                return glib::Propagation::Proceed;
+            }
+            if !widget.filter_key(controller, key) {
+                widget.send_key(true, key, code, state);
+            }
+            glib::Propagation::Stop
+        }));
+        keys.connect_key_released(glib::clone!(#[weak(rename_to = widget)] self, move |controller, key, code, state| {
+            if widget.view() != 0 && !widget.filter_key(controller, key) {
+                widget.send_key(false, key, code, state);
+            }
+        }));
+        self.add_controller(keys);
+
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_enter(glib::clone!(#[weak(rename_to = widget)] self, move |_| widget.focus_changed(true)));
+        focus.connect_leave(glib::clone!(#[weak(rename_to = widget)] self, move |_| widget.focus_changed(false)));
+        self.add_controller(focus);
+    }
+
+    fn focus_changed(&self, focused: bool) {
+        let imp = self.imp();
+        if imp.view.get() == 0 {
+            return;
+        }
+        imp.pressed.borrow_mut().clear();
+        if let Some(im) = &*imp.im.borrow() {
+            if focused && imp.im_enabled.get() {
+                im.focus_in();
+            } else {
+                im.focus_out();
+            }
+        }
+        unsafe { ffi::gb_view_set_focus(imp.view.get(), focused) };
+    }
+}

@@ -1,0 +1,4 @@
+<!DOCTYPE html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Theme</title>
+<style>body{font:24px sans-serif;margin:40px}p::after{content:"light"}@media(prefers-color-scheme:dark){p::after{content:"dark"}}</style>
+<p>This page is asked to be </p><input value="field"> <button>button</button>
+<script>const m=matchMedia('(prefers-color-scheme: dark)');const log=()=>fetch('/log?'+(m.matches?'dark':'light'));log();m.onchange=log</script>

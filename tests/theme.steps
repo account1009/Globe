@@ -1,0 +1,63 @@
+wait 3.5
+key ctrl+comma
+wait 0.8
+click 600 395
+wait 0.5
+key Down
+key Down
+key Return
+wait 1
+shot dark
+click 600 450
+wait 0.5
+key Down
+key Return
+wait 1
+key Escape
+wait 0.6
+shot dark_light_pages
+key ctrl+t
+wait 0.8
+shot dark_new_tab
+key ctrl+q
+wait 2
+start http://127.0.0.1:PORT/theme.html
+wait 3.5
+shot restarted
+key ctrl+comma
+wait 0.8
+click 600 450
+wait 0.5
+key Up
+key Return
+wait 0.5
+click 828 506
+wait 0.5
+key Escape
+wait 0.5
+key ctrl+l
+text 127.0.0.1:PORT/second.html
+key Return
+wait 1.5
+shot forced
+key ctrl+comma
+wait 0.8
+click 600 395
+wait 0.5
+key Up
+key Return
+wait 0.5
+key Escape
+key ctrl+l
+text 127.0.0.1:PORT/theme.html
+key Return
+wait 1.5
+shot light
+sh python3 -c "import json;print(json.load(open('$OUT/data/engine/config/Settings.json'))['appearance'])"
+key ctrl+l
+text about:settings
+key Return
+wait 2
+click 1041 180
+wait 1
+shot from_engine_page
