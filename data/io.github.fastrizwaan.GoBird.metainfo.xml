@@ -73,6 +73,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.2.1" date="2026-12-27">
+      <description>
+        <ul>
+          <li>GoBird no longer uses the processor all the time while a page is open and nothing happens</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-27">
       <description>
         <ul>
