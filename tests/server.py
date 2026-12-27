@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Serves the test site, and prints what its pages report. usage: server.py <port>"""
-import functools, http.server, os, sys, urllib.parse
+import functools, http.server, os, sys, time, urllib.parse
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('http://'): # as a proxy, this answers for every site
@@ -8,6 +8,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path, _, query = self.path.partition('?')
         if path == '/log': print('page:', urllib.parse.unquote(query), flush=True); return self.reply(b'')
         if path == '/file.bin': return self.reply(b'x' * 3_000_000, 'application/octet-stream')
+        if path == '/slow.bin': # takes half a minute
+            self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', '3000000'); self.end_headers()
+            try:
+                for _ in range(300): self.wfile.write(b'x' * 10_000); time.sleep(.1)
+            except OSError: pass
+            return
         if path == '/auth':
             if self.headers.get('Authorization') != 'Basic dXNlcjpwYXNz':
                 return self.reply(b'denied', code=401, extra={'WWW-Authenticate': 'Basic realm="test"'})

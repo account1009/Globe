@@ -261,13 +261,7 @@ impl Window {
         add("security", |w| if let Some(tab) = w.current() { dialogs::security(w, &tab) });
         add("bookmarks", |w| w.sidebar.set_show_sidebar(!w.sidebar.shows_sidebar()));
         add("history", library::show_history);
-        add("downloads", |w| {
-            // It is hidden while there are none, but whoever asks gets to see that.
-            let button = &w.downloads_buttons[w.narrow.get() as usize];
-            w.show_bars(true);
-            button.set_visible(true);
-            button.popup();
-        });
+        add("downloads", library::show_downloads);
         add("menu", |w| {
             w.show_bars(true);
             w.menu_buttons[w.narrow.get() as usize].popup();

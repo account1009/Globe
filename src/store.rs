@@ -4,7 +4,7 @@
 use gtk::glib;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::{cell::RefCell, fs, path::{Path, PathBuf}};
+use std::{cell::RefCell, ffi::OsString, fs, os::unix::ffi::{OsStrExt, OsStringExt}, path::{Path, PathBuf}};
 
 pub struct SearchEngine {
     pub name: &'static str,
@@ -29,6 +29,17 @@ pub const SEARCH_ENGINES: &[SearchEngine] = &[
 pub struct Page {
     pub url: String,
     pub title: String,
+}
+
+/// A download that is over, whether or not it was completed.
+#[derive(Clone, Debug)]
+pub struct Download {
+    pub id: i64,
+    pub url: String,
+    pub path: PathBuf,
+    pub size: i64,
+    pub status: i64,
+    pub time: i64,
 }
 
 struct Store {
@@ -63,7 +74,9 @@ fn open_history(path: &Path) -> rusqlite::Result<Connection> {
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
          CREATE TABLE IF NOT EXISTS pages (url TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
              visits INTEGER NOT NULL DEFAULT 0, last_visit INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
-         CREATE INDEX IF NOT EXISTS pages_by_visit ON pages (last_visit DESC);",
+         CREATE INDEX IF NOT EXISTS pages_by_visit ON pages (last_visit DESC);
+         CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, path BLOB NOT NULL,
+             size INTEGER NOT NULL, status INTEGER NOT NULL, time INTEGER NOT NULL);",
     )?;
     Ok(database)
 }
@@ -235,6 +248,41 @@ pub fn forget(url: &str) {
 /// Forgets the pages visited since a time, in seconds.
 pub fn forget_since(time: i64) {
     with(|store| log(store.history.execute("DELETE FROM pages WHERE last_visit >= ?1", [time])));
+}
+
+/// Remembers how a download ended, in place of how an earlier try did if that is given. Returns the id to give then.
+pub fn add_download(earlier: Option<i64>, url: &str, path: &Path, size: i64, status: i64) -> Option<i64> {
+    let now = glib::real_time() / 1_000_000;
+    with(|store| log(store.history.execute(
+        "INSERT OR REPLACE INTO downloads (id, url, path, size, status, time) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![earlier, url, path.as_os_str().as_bytes(), size, status, now],
+    )).map(|_| store.history.last_insert_rowid()))
+}
+/// The downloads whose file name or address has every word of the text, which is in lower case. The latest are first.
+pub fn search_downloads(text: &str, limit: usize) -> Vec<Download> {
+    let all = with(|store| {
+        let run = || -> rusqlite::Result<Vec<_>> {
+            store.history.prepare_cached("SELECT id, url, path, size, status, time FROM downloads ORDER BY time DESC, id DESC")?
+                .query_map([], |row| Ok(Download {
+                    id: row.get(0)?, url: row.get(1)?, path: OsString::from_vec(row.get(2)?).into(), size: row.get(3)?, status: row.get(4)?, time: row.get(5)?,
+                }))?
+                .collect()
+        };
+        log(run()).unwrap_or_default()
+    });
+    let matches = |download: &Download| {
+        let name = download.path.file_name().unwrap_or_default().to_string_lossy();
+        let haystack = format!("{name} {}", download.url).to_lowercase();
+        text.split_whitespace().all(|word| haystack.contains(word))
+    };
+    all.into_iter().filter(matches).take(limit).collect()
+}
+pub fn forget_download(id: i64) {
+    with(|store| log(store.history.execute("DELETE FROM downloads WHERE id = ?1", [id])));
+}
+/// Forgets the downloads that ended since a time, in seconds. The files stay.
+pub fn forget_downloads_since(time: i64) {
+    with(|store| log(store.history.execute("DELETE FROM downloads WHERE time >= ?1", [time])));
 }
 
 pub fn host(url: &str) -> String {

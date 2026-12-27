@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The sidebar with the bookmarks, and the dialog with the history.
-use crate::{app, engine, store::{self, Page}, window::Window};
+//! The sidebar with the bookmarks, and the dialogs with the history and the downloads.
+use crate::{app, downloads, engine, store::{self, Page}, window::Window};
 use adw::prelude::*;
 use gtk::glib;
 use std::{cell::RefCell, rc::Rc};
@@ -158,13 +158,28 @@ pub fn edit_bookmark(window: &Window, page: Page, new: bool) {
     dialog.present(Some(&window.window));
 }
 
-pub fn show_history(window: &Window) {
-    let dialog = adw::Dialog::builder().title("History").content_width(600).content_height(640).build();
+/// What a dialog with a list shows, and how it is cleared.
+struct ListDialog {
+    title: &'static str,
+    search: &'static str,
+    icon: &'static str,
+    none: &'static str,
+    empty: &'static str,
+    clear: (&'static str, &'static str),
+    forget_since: fn(i64),
+    rows: fn(&Window, &adw::Dialog, &str) -> Vec<adw::ActionRow>,
+}
+
+/// Shows such a dialog. Returns it with the box around its list, and with what fills the list again.
+fn show_list(window: &Window, what: ListDialog) -> (adw::Dialog, gtk::Box, Rc<dyn Fn()>) {
+    let dialog = adw::Dialog::builder().title(what.title).content_width(600).content_height(640).build();
     let header = adw::HeaderBar::new();
-    let search = gtk::SearchEntry::builder().placeholder_text("Search history").hexpand(true).build();
+    let search = gtk::SearchEntry::builder().placeholder_text(what.search).hexpand(true).build();
     let clamp = adw::Clamp::builder().maximum_size(560).child(&search).margin_start(12).margin_end(12).margin_bottom(6).build();
-    let (stack, list) = list_stack("document-open-recent-symbolic", "No History", "The pages that you visit will appear here.");
-    let view = adw::ToolbarView::builder().content(&stack).build();
+    let (stack, list) = list_stack(what.icon, what.none, what.empty);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.append(&stack);
+    let view = adw::ToolbarView::builder().content(&content).build();
     view.add_top_bar(&header);
     view.add_top_bar(&clamp);
     dialog.set_child(Some(&view));
@@ -175,38 +190,111 @@ pub fn show_history(window: &Window) {
         move || {
             let (Some(window), Some(search), Some(list), Some(stack), Some(dialog)) = (window.upgrade(), search.upgrade(), list.upgrade(), stack.upgrade(), dialog.upgrade()) else { return };
             let text = search.text().trim().to_lowercase();
-            let pages = store::search_history(&text, 300);
-            show_rows(&stack, pages.len(), !text.is_empty());
+            let rows = (what.rows)(&window, &dialog, &text);
+            show_rows(&stack, rows.len(), !text.is_empty());
             list.remove_all();
-            for (page, time) in pages {
-                list.append(&history_row(&window, &dialog, page, time));
+            for row in rows {
+                list.append(&row);
             }
         }
     });
     search.connect_search_changed({ let fill = fill.clone(); move |_| fill() });
     search.connect_stop_search(glib::clone!(#[weak] dialog, move |_| { dialog.close(); }));
-    let clear = gtk::Button::builder().label("Clear…").tooltip_text("Clear History").build();
-    clear.connect_clicked({ let fill = fill.clone(); move |button| ask_to_clear(button, fill.clone()) });
+    let clear = gtk::Button::builder().label("Clear…").tooltip_text(format!("Clear {}", what.title)).build();
+    clear.connect_clicked({ let fill = fill.clone(); move |button| ask_to_clear(button, what.clear, what.forget_since, fill.clone()) });
     header.pack_start(&clear);
     fill();
     dialog.present(Some(&window.window));
     search.grab_focus();
+    (dialog, content, fill)
+}
+
+pub fn show_history(window: &Window) {
+    show_list(window, ListDialog {
+        title: "History", search: "Search history",
+        icon: "document-open-recent-symbolic", none: "No History", empty: "The pages that you visit will appear here.",
+        clear: ("Clear History?", "The addresses of the pages you visited will be forgotten. This cannot be undone."),
+        forget_since: store::forget_since,
+        rows: |window, dialog, text| store::search_history(text, 300).into_iter().map(|(page, time)| history_row(window, dialog, page, time)).collect(),
+    });
+}
+
+/// The downloads under way, and below them all that are over, also from before GoBird was started.
+pub fn show_downloads(window: &Window) {
+    let (dialog, content, fill) = show_list(window, ListDialog {
+        title: "Downloads", search: "Search downloads",
+        icon: "folder-download-symbolic", none: "No Finished Downloads", empty: "Your downloads will stay listed here.",
+        clear: ("Clear Downloads?", "The list of downloads will be forgotten. The files stay where they are."),
+        forget_since: store::forget_downloads_since,
+        rows: |_, _, text| store::search_downloads(text, 300).into_iter().map(download_row).collect(),
+    });
+    let active = downloads::active_list(&dialog);
+    let clamp = adw::Clamp::builder().maximum_size(560).margin_top(12).margin_start(12).margin_end(12).child(&active).build();
+    let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(240).child(&clamp).build();
+    active.bind_property("visible", &scroller, "visible").sync_create().build();
+    content.prepend(&scroller);
+    let dialog = dialog.downgrade();
+    downloads::watch(move || {
+        let open = dialog.upgrade().is_some();
+        if open { fill() }
+        open
+    });
+}
+
+fn time_label(time: i64) -> Option<gtk::Label> {
+    let when = glib::DateTime::from_unix_local(time).ok()?;
+    let today = glib::DateTime::now_local().is_ok_and(|now| now.ymd() == when.ymd());
+    let text = when.format(if today { "%H:%M" } else { "%-d %b" }).unwrap_or_default();
+    Some(gtk::Label::builder().label(text).css_classes(["dim-label", "numeric"]).build())
+}
+
+fn download_row(download: store::Download) -> adw::ActionRow {
+    let exists = download.status == downloads::COMPLETED && download.path.exists();
+    let state = match download.status {
+        downloads::COMPLETED if exists => glib::format_size(download.size.max(0) as u64).into(),
+        downloads::COMPLETED => "Moved or deleted".to_string(),
+        downloads::CANCELED => "Cancelled".into(),
+        _ => "Failed".into(),
+    };
+    let host = store::host(&download.url);
+    let subtitle = if host.is_empty() { state } else { format!("{state} · {host}") };
+    let row = adw::ActionRow::builder().use_markup(false).title(downloads::file_name(&download.path)).subtitle(subtitle)
+        .title_lines(1).subtitle_lines(1).activatable(exists).build();
+    if let Some(label) = time_label(download.time) {
+        row.add_suffix(&label);
+    }
+    if exists {
+        let folder = flat_button("folder-open-symbolic", "Show in Folder");
+        let path = download.path.clone();
+        folder.connect_clicked(move |button| downloads::open(&path, button, true));
+        row.add_suffix(&folder);
+        row.connect_activated(move |row| downloads::open(&download.path, row, false));
+    }
+    let remove = flat_button("list-remove-symbolic", "Remove From List");
+    remove.connect_clicked(glib::clone!(#[weak] row, move |_| {
+        store::forget_download(download.id);
+        remove_row(&row);
+    }));
+    row.add_suffix(&remove);
+    row
+}
+
+fn remove_row(row: &adw::ActionRow) {
+    if let Some(list) = row.parent().and_downcast::<gtk::ListBox>() {
+        list.remove(row);
+    }
 }
 
 fn history_row(window: &Window, dialog: &adw::Dialog, page: Page, time: i64) -> adw::ActionRow {
     let row = row(&page);
-    if let Ok(when) = glib::DateTime::from_unix_local(time) {
-        let today = glib::DateTime::now_local().is_ok_and(|now| now.ymd() == when.ymd());
-        let text = when.format(if today { "%H:%M" } else { "%-d %b" }).unwrap_or_default();
-        row.add_suffix(&gtk::Label::builder().label(text).css_classes(["dim-label", "numeric"]).build());
+    if let Some(label) = time_label(time) {
+        row.add_suffix(&label);
     }
     let remove = flat_button("user-trash-symbolic", "Remove");
     let url = page.url.clone();
     remove.connect_clicked(glib::clone!(#[weak] row, move |_| {
         store::forget(&url);
-        if let Some(list) = row.parent().and_downcast::<gtk::ListBox>() {
-            list.remove(&row);
-        }
+        remove_row(&row);
     }));
     row.add_suffix(&remove);
     let window = window.downgrade();
@@ -219,8 +307,8 @@ fn history_row(window: &Window, dialog: &adw::Dialog, page: Page, time: i64) -> 
     row
 }
 
-fn ask_to_clear(widget: &gtk::Button, done: Rc<dyn Fn()>) {
-    let dialog = adw::AlertDialog::new(Some("Clear History?"), Some("The addresses of the pages you visited will be forgotten. This cannot be undone."));
+fn ask_to_clear(widget: &gtk::Button, (heading, body): (&str, &str), forget_since: fn(i64), done: Rc<dyn Fn()>) {
+    let dialog = adw::AlertDialog::new(Some(heading), Some(body));
     let range = gtk::DropDown::from_strings(&["Last hour", "Last day", "Last week", "All time"]);
     dialog.set_extra_child(Some(&range));
     dialog.add_responses(&[("cancel", "_Cancel"), ("clear", "C_lear")]);
@@ -229,7 +317,7 @@ fn ask_to_clear(widget: &gtk::Button, done: Rc<dyn Fn()>) {
     dialog.connect_response(Some("clear"), move |_, _| {
         let now = glib::real_time() / 1_000_000;
         let since = [3600, 86400, 7 * 86400].get(range.selected() as usize).map_or(0, |seconds| now - seconds);
-        store::forget_since(since);
+        forget_since(since);
         done();
     });
     dialog.present(Some(widget));

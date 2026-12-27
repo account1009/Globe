@@ -7,7 +7,7 @@ use gtk::glib;
 pub fn new(private: bool) -> gtk::Widget {
     if private {
         return adw::StatusPage::builder().icon_name("user-not-tracked-symbolic").title("Incognito Mode")
-            .description("Pages from this window are not kept in the history, and its cookies are forgotten once all incognito windows are closed. Downloads and bookmarks are kept.")
+            .description("Pages from this window are not kept in the history, and its cookies are forgotten once all incognito windows are closed. Downloaded files and bookmarks are kept.")
             .build().upcast();
     }
     let sites = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true).halign(gtk::Align::Center)

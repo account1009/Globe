@@ -19,7 +19,7 @@ shot full
 key Escape
 wait 1
 shot unfull
-key ctrl+d
+key ctrl+shift+d
 wait 0.8
 key Escape
 wait 0.5

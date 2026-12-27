@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The list of downloads, which all windows show behind a button.
-use crate::{app, engine::Event, ffi};
+//! The list of downloads since the start, which all windows show behind a button. Those that are over are also kept in
+//! the store, as the engine only remembers the others.
+use crate::{app, engine::Event, ffi, store};
 use adw::prelude::*;
 use gtk::{gio, glib};
-use std::{cell::RefCell, path::{Path, PathBuf}};
+use std::{cell::RefCell, collections::HashMap, path::{Path, PathBuf}};
 
 const IN_PROGRESS: i64 = 0;
 const PAUSED: i64 = 1;
-const COMPLETED: i64 = 2;
-const CANCELED: i64 = 3;
+pub const COMPLETED: i64 = 2;
+pub const CANCELED: i64 = 3;
 
 struct Download {
     id: u64,
@@ -19,9 +20,10 @@ struct Download {
     error: Option<String>,
 }
 
-/// The widgets of one window's list.
+/// The widgets of one list. It belongs to a window's button, or to a dialog that only wants the downloads under way.
 struct View {
-    button: glib::WeakRef<gtk::MenuButton>,
+    owner: glib::WeakRef<gtk::Widget>,
+    only_active: bool,
     list: gtk::ListBox,
     rows: Vec<(u64, Row)>,
 }
@@ -38,6 +40,27 @@ struct Row {
 thread_local! {
     static DOWNLOADS: RefCell<Vec<Download>> = const { RefCell::new(Vec::new()) };
     static VIEWS: RefCell<Vec<View>> = const { RefCell::new(Vec::new()) };
+    /// Where the store has the downloads of this run that are over.
+    static STORED: RefCell<HashMap<u64, i64>> = RefCell::default();
+    /// Called after the store got another download, for as long as they return true.
+    static WATCHERS: RefCell<Vec<Box<dyn Fn() -> bool>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The downloads under way, for as long as the owner exists.
+pub fn active_list(owner: &impl IsA<gtk::Widget>) -> gtk::ListBox {
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
+    add_view(owner, &list, true);
+    list
+}
+
+pub fn watch(watcher: impl Fn() -> bool + 'static) {
+    WATCHERS.with_borrow_mut(|all| all.push(Box::new(watcher)));
+}
+
+fn add_view(owner: &impl IsA<gtk::Widget>, list: &gtk::ListBox, only_active: bool) {
+    let view = View { owner: owner.upcast_ref::<gtk::Widget>().downgrade(), only_active, list: list.clone(), rows: Vec::new() };
+    VIEWS.with_borrow_mut(|views| views.push(view));
+    refresh();
 }
 
 pub fn button() -> gtk::MenuButton {
@@ -50,19 +73,22 @@ pub fn button() -> gtk::MenuButton {
         }
     });
     let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(420).width_request(340).child(&list).build();
-    let popover = gtk::Popover::builder().child(&scroller).build();
+    let all = gtk::Button::builder().label("Show All Downloads").css_classes(["flat"]).build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.append(&scroller);
+    content.append(&all);
+    let popover = gtk::Popover::builder().child(&content).build();
+    all.connect_clicked(glib::clone!(#[weak] popover, move |all| {
+        popover.popdown();
+        let _ = all.activate_action("win.downloads", None);
+    }));
     let button = gtk::MenuButton::builder().icon_name("folder-download-symbolic").tooltip_text("Downloads").popover(&popover).visible(false).build();
-    let view = View { button: button.downgrade(), list, rows: Vec::new() };
-    VIEWS.with_borrow_mut(|views| {
-        views.retain(|view| view.button.upgrade().is_some());
-        views.push(view);
-    });
-    refresh();
+    add_view(&button, &list, false);
     button
 }
 
 /// Opens a file, or the folder that it is in.
-fn open(path: &Path, widget: &impl IsA<gtk::Widget>, folder: bool) {
+pub fn open(path: &Path, widget: &impl IsA<gtk::Widget>, folder: bool) {
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
     let window = widget.root().and_downcast::<gtk::Window>();
     let widget = widget.clone().upcast::<gtk::Widget>();
@@ -79,6 +105,7 @@ fn open(path: &Path, widget: &impl IsA<gtk::Widget>, folder: bool) {
 pub fn update(event: Event) {
     let download = Download { id: event.id, status: event.a, received: event.b, total: event.c, path: event.s2.unwrap_or_default().into(), error: event.s3 };
     let name = file_name(&download.path);
+    let (path, size) = (download.path.clone(), if download.status == COMPLETED { download.received } else { download.total.max(0) });
     let (status, before) = (download.status, DOWNLOADS.with_borrow_mut(|all| match all.iter_mut().find(|other| other.id == download.id) {
         Some(other) => Some(std::mem::replace(other, download).status),
         None => {
@@ -86,6 +113,14 @@ pub fn update(event: Event) {
             None
         }
     }));
+    // Nothing is kept of the downloads of incognito windows but the files.
+    if status >= COMPLETED && before != Some(status) && event.d == 0 {
+        let earlier = STORED.with_borrow(|stored| stored.get(&event.id).copied());
+        if let Some(id) = store::add_download(earlier, event.s1.as_deref().unwrap_or_default(), &path, size, status) {
+            STORED.with_borrow_mut(|stored| stored.insert(event.id, id));
+        }
+        WATCHERS.with_borrow_mut(|all| all.retain(|watcher| watcher()));
+    }
     refresh();
     let Some(window) = app::active_window() else { return };
     if before.is_none() && status == IN_PROGRESS {
@@ -100,7 +135,7 @@ pub fn remove(id: u64) {
     refresh();
 }
 
-fn file_name(path: &Path) -> String {
+pub fn file_name(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "Download".into())
 }
 
@@ -135,10 +170,13 @@ fn new_row(id: u64) -> Row {
 fn refresh() {
     let size = |bytes: i64| glib::format_size(bytes.max(0) as u64);
     // The handlers of widgets read the downloads, so they are not borrowed for writing here.
-    DOWNLOADS.with_borrow(|all| VIEWS.with_borrow_mut(|views| for view in views {
-        let Some(button) = view.button.upgrade() else { continue };
+    DOWNLOADS.with_borrow(|all| VIEWS.with_borrow_mut(|views| views.retain_mut(|view| {
+        let Some(owner) = view.owner.upgrade() else { return false };
+        let all: Vec<&Download> = all.iter().filter(|download| !view.only_active || download.status <= PAUSED).collect();
+        let button = if view.only_active { view.list.upcast_ref() } else { &owner };
         button.set_visible(!all.is_empty());
-        if all.iter().any(|download| download.status == IN_PROGRESS) { button.add_css_class("accent") } else { button.remove_css_class("accent") }
+        if view.only_active {
+        } else if all.iter().any(|download| download.status == IN_PROGRESS) { button.add_css_class("accent") } else { button.remove_css_class("accent") }
         let list = &view.list;
         view.rows.retain(|(id, row)| all.iter().any(|download| download.id == *id) || { list.remove(&row.row); false });
         for (index, download) in all.iter().enumerate() {
@@ -166,5 +204,6 @@ fn refresh() {
             row.stop.set_icon_name(if download.status <= PAUSED { "process-stop-symbolic" } else { "list-remove-symbolic" });
             row.stop.set_tooltip_text(Some(if download.status <= PAUSED { "Cancel" } else { "Remove From List" }));
         }
-    }));
+        true
+    })));
 }

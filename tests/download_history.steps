@@ -1,0 +1,46 @@
+wait 5
+click 235 60
+wait 2
+key ctrl+j
+wait 1
+shot finished
+key Escape
+wait 0.5
+key ctrl+q
+wait 2
+start http://127.0.0.1:PORT/second.html
+wait 5
+key ctrl+j
+wait 1
+shot after_restart
+key Escape
+wait 0.5
+key ctrl+d
+wait 0.3
+text 127.0.0.1:PORT/slow.bin
+shot ctrl_d
+key Return
+wait 2
+key ctrl+j
+wait 1
+shot under_way
+click 835 213
+wait 1
+shot cancelled
+key Escape
+wait 0.5
+key ctrl+shift+d
+wait 1
+shot bookmark
+key Escape
+wait 0.5
+key ctrl+q
+wait 3
+start --private-window
+wait 5
+key ctrl+d
+text 127.0.0.1:PORT/file.bin
+key Return
+wait 3
+sh python3 -c "import sqlite3;print(sqlite3.connect('$OUT/data/history.sqlite').execute('select id,url,path,size,status from downloads').fetchall())"
+shot private
