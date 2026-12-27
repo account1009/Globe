@@ -73,6 +73,21 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.2.0" date="2026-12-27">
+      <description>
+        <ul>
+          <li>Tabs shrink down to their icon, so that many more fit</li>
+          <li>Pointing at a tab shows its title and website, and a preview of the page</li>
+          <li>A list of the open and recently closed tabs, with a search (Ctrl+Shift+A)</li>
+          <li>In the dark style, websites that only have a light one are darkened. Preferences can turn this off</li>
+          <li>The start page shows the icons of the websites. For those visited before, they appear after the next visit</li>
+          <li>Finished downloads stay in the list of downloads, also after a restart</li>
+          <li>Text that is selected on a page can be seen</li>
+          <li>Alt+D goes to the address bar, and Ctrl+D bookmarks the page</li>
+          <li>The tab bar is lower, and a flat line is below it instead of a shadow</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-27">
       <description>
         <ul>
