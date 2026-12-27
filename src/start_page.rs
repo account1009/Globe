@@ -2,7 +2,7 @@
 //! What a new tab shows: the sites that are visited most.
 use crate::{store, window};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gdk, glib};
 
 pub fn new(private: bool) -> gtk::Widget {
     if private {
@@ -42,7 +42,12 @@ fn tile(page: &store::Page) -> gtk::Button {
     let host = store::host(&page.url);
     let title = if page.title.is_empty() { &host } else { &page.title };
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    content.append(&adw::Avatar::new(48, Some(&host), true));
+    let icon = store::icon(&host).and_then(|png| gdk::Texture::from_bytes(&glib::Bytes::from_owned(png)).ok());
+    let image = icon.map_or_else(|| gtk::Image::from_icon_name("gobird-website-symbolic"), |icon| gtk::Image::from_paintable(Some(&icon)));
+    image.set_pixel_size(32);
+    image.set_halign(gtk::Align::Center);
+    image.add_css_class("site-icon");
+    content.append(&image);
     let label = |text: &str, classes: &[&str]| gtk::Label::builder().label(text).ellipsize(gtk::pango::EllipsizeMode::End)
         .width_chars(16).max_width_chars(16).css_classes(classes.to_vec()).build();
     content.append(&label(title, &["heading"]));

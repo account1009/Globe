@@ -15,10 +15,10 @@ wait 1
 shot after_restart
 key Escape
 wait 0.5
-key ctrl+d
+key alt+d
 wait 0.3
 text 127.0.0.1:PORT/slow.bin
-shot ctrl_d
+shot alt_d
 key Return
 wait 2
 key ctrl+j
@@ -29,7 +29,7 @@ wait 1
 shot cancelled
 key Escape
 wait 0.5
-key ctrl+shift+d
+key ctrl+d
 wait 1
 shot bookmark
 key Escape
@@ -38,7 +38,7 @@ key ctrl+q
 wait 3
 start --private-window
 wait 5
-key ctrl+d
+key alt+d
 text 127.0.0.1:PORT/file.bin
 key Return
 wait 3

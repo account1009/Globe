@@ -12,14 +12,40 @@ GoBird is an independent project, not made or endorsed by the Ladybird Browser I
 
 ## Features
 
-- Tabs, a tab overview, incognito windows, bookmarks in a sidebar, history, downloads and session restore
+- **Tabs that shrink**, down to their icon, so that more than 33 fit in a window of normal size
+- **A preview of the page** when you point at a tab
+- **A list of all tabs** with a search, and the tabs you closed last (Ctrl+Shift+A). There is also an overview with
+  pictures of the pages
+- **Dark websites**: in the dark style, GoBird also darkens websites that only have a light one. Preferences can turn it off
+- A start page with the websites that you visit most
+- Incognito windows, bookmarks in a sidebar, history, and session restore
+- Downloads, with a list of the finished ones that stays after a restart
 - DNS over HTTPS from the first start, with a choice of providers
-- Light and dark style, which pages follow too
 - Bars at the bottom in narrow windows
+
+Ctrl+L or Alt+D goes to the address bar, and Ctrl+D bookmarks the page.
 
 The engine is young. Expect pages that look wrong or do not work, and keep another browser for what matters.
 
-![A website in GoBird](screenshots/page.png)
+## Screenshots
+
+### Dark
+
+![36 open tabs, with the preview of one](screenshots/dark.png)
+
+| The websites visited most | The list of tabs |
+| --- | --- |
+| ![The start page in the dark style](screenshots/dark-new-tab.png) | ![The list of tabs in the dark style](screenshots/dark-tab-list.png) |
+
+### Light
+
+![36 open tabs in the light style](screenshots/tabs.png)
+
+| A website | The websites visited most |
+| --- | --- |
+| ![A website in GoBird](screenshots/page.png) | ![The start page](screenshots/new-tab.png) |
+| **The overview of all tabs** | **Preferences** |
+| ![The overview of all tabs](screenshots/overview.png) | ![Preferences](screenshots/preferences.png) |
 
 ## Install
 

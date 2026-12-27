@@ -10,9 +10,8 @@ if [ -e /.flatpak-info ]; then cargo build --release --locked; else scripts/sdk.
 mkdir -p "$to/bin" "$to/lib" "$to/share/icons"
 # The engine, without its Qt interface, command line tools and files for developers.
 cp -a engine/libexec engine/ssl "$to/"
-cp -a engine/share/Lagom engine/share/Ladybird engine/share/licenses engine/share/pdfjs "$to/share/"
-rm -rf "$to"/share/Lagom/*.cmake "$to"/share/Ladybird/*.cmake
-rmdir "$to/share/Ladybird" 2>/dev/null || true
+cp -a engine/share/Lagom engine/share/licenses engine/share/pdfjs "$to/share/"
+rm -rf "$to"/share/Lagom/*.cmake
 for lib in engine/lib/*; do
   case ${lib##*/} in libQt6*|libedit*|libicutest*|*.prl|*.a|*.la|debug|cmake|pkgconfig) continue;; esac
   cp -a "$lib" "$to/lib/"

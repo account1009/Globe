@@ -14,6 +14,8 @@ pub struct Inner {
     pub flags: Cell<i64>,
     pub zoom: Cell<f64>,
     pub icon: RefCell<Option<gdk::Texture>>,
+    /// When it was last on the screen, or opened, in seconds.
+    pub last_shown: Cell<i64>,
     /// The dialog that the page waits for, which the page can take back.
     pub dialog: RefCell<Option<adw::AlertDialog>>,
     pub popover: RefCell<Option<gtk::Popover>>,
@@ -71,7 +73,7 @@ impl Tab {
         let tab = Tab(Rc::new(Inner {
             root, page, private, stack, crash, link,
             url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
-            icon: Default::default(), dialog: Default::default(), popover: Default::default(),
+            icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(),
             closed: Default::default(), close_requested: Default::default(), waiting: Default::default(),
         }));
         let weak = Rc::downgrade(&tab.0);
@@ -193,10 +195,13 @@ impl Tab {
                 self.changed();
             }
             Kind::Favicon => {
-                let texture = event.data.map(|data| {
+                let texture: Option<gdk::Texture> = event.data.map(|data| {
                     let bytes = glib::Bytes::from_owned(data);
                     gdk::MemoryTexture::new(event.a as i32, event.b as i32, gdk::MemoryFormat::B8g8r8a8Premultiplied, &bytes, event.c as usize).upcast()
                 });
+                if let Some(texture) = texture.as_ref().filter(|_| !self.private) {
+                    store::set_icon(&self.url.borrow(), &texture.save_to_png_bytes());
+                }
                 self.icon.replace(texture);
                 self.changed();
             }

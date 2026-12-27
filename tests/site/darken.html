@@ -1,0 +1,6 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Darken</title>
+<style>body{margin:0;font:18px sans-serif;display:grid;grid-template-columns:1fr 1fr}iframe{border:0;width:100%;height:350px}</style>
+<iframe srcdoc="<h2>No style at all</h2><a href=#>link</a> <input value=field> <img src=/icon.png width=48>"></iframe>
+<iframe srcdoc="<style>body{background:#fff;color:#222}div{background:#eef;padding:9px}</style><h2>Light only</h2><div>panel</div><img src=/icon.png width=48>"></iframe>
+<iframe srcdoc="<style>body{background:#101014;color:#eee}div{background:#223;padding:9px}</style><h2>Dark only</h2><div>panel</div><a href=# style=color:#8bf>link</a><img src=/icon.png width=48>"></iframe>
+<iframe srcdoc="<style>body{background:#fff;color:#222}@media(prefers-color-scheme:dark){body{background:#101014;color:#eee}div{background:#223}}</style><h2>Has a dark style</h2><div>panel</div><img src=/icon.png width=48>"></iframe>

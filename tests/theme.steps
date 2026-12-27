@@ -31,15 +31,13 @@ wait 0.5
 key Up
 key Return
 wait 0.5
-click 828 506
-wait 0.5
 key Escape
 wait 0.5
 key ctrl+l
-text 127.0.0.1:PORT/second.html
+text 127.0.0.1:PORT/darken.html
 key Return
 wait 1.5
-shot forced
+shot darkened
 key ctrl+comma
 wait 0.8
 click 600 395

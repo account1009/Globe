@@ -21,6 +21,13 @@ const THEMES: [&str; 3] = ["system", "light", "dark"];
 const ZOOMS: [i64; 7] = [75, 90, 100, 110, 125, 150, 200];
 
 pub fn send_to_engine() {
+    // This used to darken websites under a light theme too. Whoever had it on keeps dark websites.
+    if !store::flag("darken-prepared", false) {
+        if engine::settings()["content"]["enableForceDark"] == true {
+            engine::update_settings(&json!({ "appearance": { "websiteColorScheme": "dark" } }));
+        }
+        store::set("darken-prepared", true);
+    }
     engine::update_settings(&json!({
         "globalPrivacyControl": store::flag("privacy-control", true),
         "content": { "defaultZoomLevelFactor": store::number("default-zoom", 100) as f64 / 100.0 },
@@ -110,16 +117,36 @@ pub fn apply_theme() {
         _ => adw::ColorScheme::Default,
     });
     let dark = style.is_dark();
-    let websites = match appearance["websiteColorScheme"].as_str() {
-        Some("light") => false,
-        Some("dark") => true,
-        _ => dark,
-    };
+    let websites = websites_dark();
+    darken_websites(websites);
     let accent = style.accent_color().to_rgba();
     let accent = [accent.red(), accent.green(), accent.blue()].iter().fold(0, |all, part| all << 8 | (part * 255.0).round() as u32);
     let theme = (dark, websites, accent);
     if APPLIED.replace(Some(theme)) != Some(theme) {
         unsafe { ffi::gb_set_theme(dark, websites, accent) };
+    }
+}
+
+fn websites_dark() -> bool {
+    match engine::settings()["appearance"]["websiteColorScheme"].as_str() {
+        Some("light") => false,
+        Some("dark") => true,
+        _ => adw::StyleManager::default().is_dark(),
+    }
+}
+
+/// Has the engine darken the websites that have no dark style, but only while websites are to be dark.
+fn darken_websites(dark: bool) {
+    thread_local!(static SENT: Cell<Option<bool>> = const { Cell::new(None) });
+    let active = engine::settings()["content"]["enableForceDark"] == true;
+    // It was changed on the engine's own settings page.
+    if dark && SENT.get().is_some_and(|sent| sent != active) {
+        store::set("darken-websites", active);
+    }
+    let wanted = dark && store::flag("darken-websites", true);
+    SENT.set(Some(wanted));
+    if active != wanted {
+        engine::update_settings(&json!({ "content": { "enableForceDark": wanted } }));
     }
 }
 
@@ -138,10 +165,13 @@ fn appearance_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder().title("Appearance").build();
     group.add(&theme_row("Theme", ["Follow System", "Light", "Dark"], "interfaceTheme"));
     group.add(&theme_row("Websites", ["Same as Theme", "Light", "Dark"], "websiteColorScheme"));
-    let force = adw::SwitchRow::builder().title("Always Dark Websites").subtitle("Also darkens websites without a dark style, whichever theme is used")
-        .active(engine::settings()["content"]["enableForceDark"] == true).build();
-    force.connect_active_notify(|row| engine::update_settings(&json!({ "content": { "enableForceDark": row.is_active() } })));
-    group.add(&force);
+    let darken = adw::SwitchRow::builder().title("Darken Light-Only Websites").subtitle("When websites are dark, also darken those without a dark style")
+        .active(store::flag("darken-websites", true)).build();
+    darken.connect_active_notify(|row| {
+        store::set("darken-websites", row.is_active());
+        darken_websites(websites_dark());
+    });
+    group.add(&darken);
     group
 }
 

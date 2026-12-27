@@ -13,11 +13,14 @@
     <p>GoBird is a web browser for GNOME. It shows websites with the engine of the Ladybird browser, which is not based on Chrome, Firefox or Safari.</p>
     <p>The engine is Ladybird's own, unchanged in how it works. The interface is GoBird's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its layout follows GNOME Web 51, but it contains none of GNOME Web's code.</p>
     <ul>
-      <li>Tabs with an overview, incognito windows, and tabs that reopen at the next start</li>
-      <li>Bookmarks in a sidebar, history and downloads</li>
+      <li>Tabs that shrink down to their icon, so that many fit, with a preview of the page when you point at one</li>
+      <li>A list of open and recently closed tabs with a search, and an overview with pictures of the pages</li>
+      <li>Incognito windows, and tabs that reopen at the next start</li>
+      <li>A start page with the websites that you visit most</li>
+      <li>Bookmarks in a sidebar, history, and a list of downloads that is kept</li>
       <li>DNS over HTTPS from the first start, through Cloudflare or a provider that you choose</li>
       <li>Connection recovery: if the network cuts off a website, GoBird reconnects with the website's name sent in two parts. This is on by default, and can be turned off in Preferences</li>
-      <li>Light and dark style, for websites too</li>
+      <li>Light and dark style, for websites too. Those that only have a light style can be darkened</li>
       <li>Fits narrow windows, with the bars at the bottom</li>
     </ul>
     <p>The engine is young. Some websites look wrong or do not work yet, so keep another browser for what matters. Extensions, passkeys and printing are not supported.</p>
@@ -25,6 +28,22 @@
   </description>
   <screenshots>
     <screenshot type="default">
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark.png</image>
+      <caption>36 open tabs, with the preview of one</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark-new-tab.png</image>
+      <caption>The websites visited most, in the dark style</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark-tab-list.png</image>
+      <caption>The list of tabs, with a search</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/tabs.png</image>
+      <caption>36 open tabs in the light style</caption>
+    </screenshot>
+    <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/page.png</image>
       <caption>A website in GoBird</caption>
     </screenshot>
@@ -34,11 +53,7 @@
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/preferences.png</image>
-      <caption>Preferences, with DNS over HTTPS</caption>
-    </screenshot>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/fastrizwaan/GoBird/main/screenshots/dark.png</image>
-      <caption>The dark style</caption>
+      <caption>Preferences</caption>
     </screenshot>
   </screenshots>
   <url type="homepage">https://github.com/fastrizwaan/GoBird</url>

@@ -1,0 +1,94 @@
+wait 4.5
+key ctrl+q
+wait 1.5
+start http://127.0.0.1:PORT/index.html http://127.0.0.1:PORT/second.html http://127.0.0.1:PORT/theme.html http://127.0.0.1:PORT/select.html
+wait 5
+key ctrl+Tab
+wait 1
+key ctrl+Tab
+wait 1
+key ctrl+Tab
+wait 1
+key ctrl+Tab
+wait 1
+move 450 66
+wait 0.4
+shot wide_other
+move 820 66
+wait 0.4
+shot wide_active
+move 600 400
+wait 0.5
+shot gone
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+key ctrl+t
+wait 0.12
+wait 1
+move 65 66
+wait 0.4
+shot tiny_other
+click 65 66
+wait 0.8
+shot tiny_clicked
+move 400 400
+wait 0.6
+move 65 66
+wait 0.4
+shot tiny_active
+click 65 66
+wait 1
+shot tiny_closed
+move 400 400
+wait 0.4
+click 143 66
+click 143 66
+wait 0.8
+shot double_click_keeps
+click 143 66 0x111
+wait 0.8
+shot menu_uncovered

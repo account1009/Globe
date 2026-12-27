@@ -2,9 +2,9 @@
 //! What GoBird remembers: settings, bookmarks, history and the last session. The engine keeps cookies, site data,
 //! permissions and zoom levels in its own profile.
 use gtk::glib;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::{cell::RefCell, ffi::OsString, fs, os::unix::ffi::{OsStrExt, OsStringExt}, path::{Path, PathBuf}};
+use std::{cell::RefCell, collections::HashSet, ffi::OsString, fs, os::unix::ffi::{OsStrExt, OsStringExt}, path::{Path, PathBuf}};
 
 pub struct SearchEngine {
     pub name: &'static str,
@@ -76,7 +76,8 @@ fn open_history(path: &Path) -> rusqlite::Result<Connection> {
              visits INTEGER NOT NULL DEFAULT 0, last_visit INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
          CREATE INDEX IF NOT EXISTS pages_by_visit ON pages (last_visit DESC);
          CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, path BLOB NOT NULL,
-             size INTEGER NOT NULL, status INTEGER NOT NULL, time INTEGER NOT NULL);",
+             size INTEGER NOT NULL, status INTEGER NOT NULL, time INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS icons (host TEXT PRIMARY KEY, png BLOB NOT NULL) WITHOUT ROWID;",
     )?;
     Ok(database)
 }
@@ -244,10 +245,37 @@ pub fn most_visited(limit: usize) -> Vec<Page> {
 }
 pub fn forget(url: &str) {
     with(|store| log(store.history.execute("DELETE FROM pages WHERE url = ?1", [url])));
+    forget_unused_icons();
 }
 /// Forgets the pages visited since a time, in seconds.
 pub fn forget_since(time: i64) {
     with(|store| log(store.history.execute("DELETE FROM pages WHERE last_visit >= ?1", [time])));
+    forget_unused_icons();
+}
+
+/// Keeps the icon of a website for the start page, as long as the history has a page of it.
+pub fn set_icon(url: &str, png: &[u8]) {
+    let host = host(url);
+    if url.starts_with("http") && !host.is_empty() {
+        with(|store| log(store.history.execute("INSERT OR REPLACE INTO icons (host, png) VALUES (?1, ?2)", params![host, png])));
+    }
+}
+pub fn icon(host: &str) -> Option<Vec<u8>> {
+    with(|store| log(store.history.query_row("SELECT png FROM icons WHERE host = ?1", [host], |row| row.get(0)).optional())).flatten()
+}
+/// An icon says which website was visited, so it goes with the last page of it.
+fn forget_unused_icons() {
+    let visited: HashSet<String> = query("SELECT url, title, visits FROM pages", []).iter().map(|(page, _)| host(&page.url)).collect();
+    with(|store| {
+        let run = || -> rusqlite::Result<()> {
+            let hosts: Vec<String> = store.history.prepare("SELECT host FROM icons")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            for host in hosts.iter().filter(|host| !visited.contains(*host)) {
+                store.history.execute("DELETE FROM icons WHERE host = ?1", [host])?;
+            }
+            Ok(())
+        };
+        log(run());
+    });
 }
 
 /// Remembers how a download ended, in place of how an earlier try did if that is given. Returns the id to give then.

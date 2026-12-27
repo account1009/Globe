@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, ffi, library, location::Location, shortcuts, store, tab::Tab};
+use crate::{app, dialogs, downloads, engine, ffi, library, location::Location, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -11,7 +11,10 @@ pub struct Inner {
     pub toasts: adw::ToastOverlay,
     pub private: bool,
     pub closing: Cell<bool>,
+    pub tab_list: TabList,
     tabs: adw::TabView,
+    /// The tab that was selected last.
+    shown: RefCell<std::rc::Weak<tab::Inner>>,
     overview: adw::TabOverview,
     toolbar: adw::ToolbarView,
     location: Location,
@@ -89,6 +92,7 @@ impl Window {
     pub fn new(application: &adw::Application, private: bool) -> Self {
         let tabs = adw::TabView::new();
         let bar = adw::TabBar::builder().view(&tabs).build();
+        tiny_tabs::allow(&bar);
         let location = Location::new(private);
         let header = adw::HeaderBar::new();
         let menu_buttons = [menu_button(), menu_button()];
@@ -99,6 +103,8 @@ impl Window {
         start.append(&button("go-previous-symbolic", "Back", "win.back"));
         start.append(&button("go-next-symbolic", "Forward", "win.forward"));
         start.append(&button("tab-new-symbolic", "New Tab", "win.new-tab"));
+        let tab_list = TabList::new();
+        start.append(&tab_list.button);
         end.append(&downloads_buttons[0]);
         end.append(&button("view-grid-symbolic", "View Open Tabs", "win.overview"));
         end.append(&button("gobird-library-symbolic", "Bookmarks", "win.bookmarks"));
@@ -137,7 +143,7 @@ impl Window {
 
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&tabs));
-        let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::Raised).bottom_bar_style(adw::ToolbarStyle::Raised).build();
+        let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::RaisedBorder).bottom_bar_style(adw::ToolbarStyle::RaisedBorder).build();
         toolbar.add_top_bar(&header_places[0]);
         toolbar.add_top_bar(&bar);
         toolbar.add_top_bar(&find_bar);
@@ -173,7 +179,7 @@ impl Window {
         narrow.add_setter(&bar, "visible", Some(&false.to_value()));
 
         let this = Window(Rc::new(Inner {
-            window, toasts, private, closing: Cell::new(false), tabs, overview, toolbar, location, find_bar, find_entry, find_case, find_count,
+            window, toasts, private, closing: Cell::new(false), tab_list, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
             sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
             narrow: Cell::new(false), menu_tab: RefCell::new(None),
         }));
@@ -220,7 +226,7 @@ impl Window {
             w.focus_location();
         });
         add("close-tab", |w| if let Some(page) = w.tabs.selected_page() { w.tabs.close_page(&page) });
-        add("reopen-tab", |w| if let Some(page) = app::take_closed() {
+        add("reopen-tab", |w| if let Some(page) = app::take_closed(None) {
             w.add_tab(None, true).load(&page.url);
         });
         add("previous-tab", |w| if !w.tabs.select_previous_page() && w.tabs.n_pages() > 0 {
@@ -230,6 +236,13 @@ impl Window {
             w.tabs.set_selected_page(&w.tabs.nth_page(0));
         });
         add("overview", |w| w.overview.set_open(!w.overview.is_open()));
+        add("search-tabs", |w| if w.narrow.get() {
+            // The button is not there, but the overview has a search as well.
+            w.overview.set_open(true);
+        } else {
+            w.show_bars(true);
+            w.tab_list.button.popup();
+        });
         add("focus-location", Window::focus_location);
         add("back", |w| on_view(w, |view| unsafe { ffi::gb_view_go(view, -1) }));
         add("forward", |w| on_view(w, |view| unsafe { ffi::gb_view_go(view, 1) }));
@@ -418,7 +431,7 @@ impl Window {
             let shown = window.toolbar.reveals_top_bars();
             let near = |height: i32| if shown { height.max(5) as f64 } else { 5.0 };
             let at_edge = if window.narrow.get() { y >= window.window.height() as f64 - near(window.toolbar.bottom_bar_height()) } else { y <= near(window.toolbar.top_bar_height()) };
-            let menu_open = window.menu_buttons.iter().chain(&window.downloads_buttons).any(|button| button.is_active());
+            let menu_open = window.menu_buttons.iter().chain(&window.downloads_buttons).chain([&window.tab_list.button]).any(|button| button.is_active());
             window.show_bars(at_edge || menu_open || window.location.is_busy() || window.find_bar.is_search_mode());
         });
         let motion = gtk::EventControllerMotion::new();
@@ -595,6 +608,10 @@ impl Window {
         (pages, selected)
     }
 
+    /// As with the button of the tab. The page may ask to stay.
+    pub fn close_tab(&self, tab: &Tab) {
+        self.tabs.close_page(&self.tabs.page(&tab.root));
+    }
     pub fn tab_was_closed(&self, tab: &Tab) {
         tab.closed.set(true);
         self.tabs.close_page(&self.tabs.page(&tab.root));
@@ -605,7 +622,9 @@ impl Window {
         page.set_title(&tab.display_title());
         page.set_tooltip(&glib::markup_escape_text(&tab.display_title()));
         page.set_loading(tab.has(engine::LOADING));
-        page.set_icon(tab.icon.borrow().as_ref());
+        // A tab that has shrunk to its icon needs to have one.
+        let icon = tab.icon.borrow().clone().map(|icon| icon.upcast::<gio::Icon>());
+        page.set_icon(Some(&icon.unwrap_or_else(|| gio::ThemedIcon::new("gobird-website-symbolic").upcast())));
         let sound = if tab.has(engine::MUTED) { Some("audio-volume-muted-symbolic") } else if tab.has(engine::PLAYS_AUDIO) { Some("audio-volume-high-symbolic") } else { None };
         page.set_indicator_icon(sound.map(gio::ThemedIcon::new).as_ref());
         page.set_indicator_activatable(sound.is_some());
@@ -636,6 +655,10 @@ impl Window {
 
     fn selection_changed(&self) {
         let Some(tab) = self.current() else { return };
+        let now = glib::real_time() / 1_000_000;
+        for tab in self.shown.replace(Rc::downgrade(&tab.0)).upgrade().map(Tab).iter().chain([&tab]) {
+            tab.last_shown.set(now);
+        }
         if self.find_bar.is_search_mode() {
             self.find_bar.set_search_mode(false);
         }

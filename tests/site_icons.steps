@@ -1,0 +1,21 @@
+wait 4
+key ctrl+t
+wait 1
+shot 1_icon
+sh python3 -c "import sqlite3,os;d=sqlite3.connect(os.environ['OUT']+'/data/history.sqlite');print('icons',d.execute('select host,length(png)>0 from icons').fetchall())"
+key ctrl+h
+wait 1
+click 345 102
+wait 1
+key alt+l
+wait 1
+shot 2_cleared
+sh python3 -c "import sqlite3,os;d=sqlite3.connect(os.environ['OUT']+'/data/history.sqlite');print('icons left',d.execute('select count(*) from icons').fetchone()[0])"
+key Escape
+key ctrl+shift+n
+wait 2
+text 127.0.0.1:PORT/index.html
+key Return
+wait 3
+shot 3_incognito
+sh python3 -c "import sqlite3,os;d=sqlite3.connect(os.environ['OUT']+'/data/history.sqlite');print('icons after incognito',d.execute('select count(*) from icons').fetchone()[0])"

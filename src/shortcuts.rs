@@ -17,8 +17,9 @@ pub const SHORTCUTS: &[(&str, &str, bool)] = &[
     ("<Control><Shift>ISO_Left_Tab", "win.previous-tab", true),
     ("<Control>Tab", "win.next-tab", true),
     ("<Control><Shift>o", "win.overview", true),
+    ("<Control><Shift>a", "win.search-tabs", true),
     ("<Control>l", "win.focus-location", true),
-    ("<Control>d", "win.focus-location", true),
+    ("<Alt>d", "win.focus-location", true),
     ("F6", "win.focus-location", true),
     ("<Alt>Left", "win.back", false),
     ("<Alt>Right", "win.forward", false),
@@ -35,7 +36,7 @@ pub const SHORTCUTS: &[(&str, &str, bool)] = &[
     ("<Control>minus", "win.zoom-out", false),
     ("<Control>KP_Subtract", "win.zoom-out", false),
     ("<Control>0", "win.zoom-reset", false),
-    ("<Control><Shift>d", "win.bookmark", false),
+    ("<Control>d", "win.bookmark", false),
     ("<Control><Alt>b", "win.bookmarks", false),
     ("<Control>h", "win.history", false),
     ("<Control>j", "win.downloads", false),
@@ -95,6 +96,13 @@ pub fn add_to(window: &impl IsA<gtk::Widget>) {
         _ => gtk::glib::Propagation::Proceed,
     });
     window.add_controller(keys);
+    // A text entry would take this one, to select nothing.
+    let first = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+    first.connect_key_pressed(|controller, key, _, state| match action(key, state) {
+        Some(name @ "win.search-tabs") if controller.widget().is_some_and(|widget| widget.activate_action(name, None).is_ok()) => gtk::glib::Propagation::Stop,
+        _ => gtk::glib::Propagation::Proceed,
+    });
+    window.add_controller(first);
 }
 
 pub fn show(window: &impl IsA<gtk::Widget>) {
@@ -102,7 +110,7 @@ pub fn show(window: &impl IsA<gtk::Widget>) {
     let dialog = adw::ShortcutsDialog::new();
     let sections: [(&str, &[(&str, &str)]); 4] = [
         ("Tabs and Windows", &[("New Tab", "win.new-tab"), ("Close Tab", "win.close-tab"), ("Reopen Closed Tab", "win.reopen-tab"), ("Next Tab", "win.next-tab"),
-            ("Previous Tab", "win.previous-tab"), ("View Open Tabs", "win.overview"), ("New Window", "app.new-window"), ("New Incognito Window", "app.new-private-window"), ("Quit", "app.quit")]),
+            ("Previous Tab", "win.previous-tab"), ("View Open Tabs", "win.overview"), ("Search Tabs", "win.search-tabs"), ("New Window", "app.new-window"), ("New Incognito Window", "app.new-private-window"), ("Quit", "app.quit")]),
         ("Navigation", &[("Go to Address Bar", "win.focus-location"), ("Back", "win.back"), ("Forward", "win.forward"), ("Reload", "win.reload"),
             ("Reload Without Cache", "win.reload-bypass-cache"), ("Stop", "win.stop")]),
         ("Pages", &[("Find in Page", "win.find"), ("Next Match", "win.find-next"), ("Previous Match", "win.find-previous"), ("Zoom In", "win.zoom-in"), ("Zoom Out", "win.zoom-out"),

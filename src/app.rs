@@ -5,10 +5,19 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, path::PathBuf};
 
+#[derive(Clone)]
+pub struct ClosedTab {
+    pub id: u64,
+    pub page: store::Page,
+    pub icon: Option<gtk::gdk::Texture>,
+    /// When it was closed, in seconds.
+    pub time: i64,
+}
+
 thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
     static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
-    static CLOSED: RefCell<Vec<store::Page>> = const { RefCell::new(Vec::new()) };
+    static CLOSED: RefCell<Vec<ClosedTab>> = const { RefCell::new(Vec::new()) };
     static SAVE_PENDING: Cell<bool> = const { Cell::new(false) };
     /// The session is as it should come back, while the windows of it are closing.
     static SESSION_FROZEN: Cell<bool> = const { Cell::new(false) };
@@ -255,7 +264,14 @@ pub fn unregister(tab: &Tab) {
     TABS.with_borrow_mut(|tabs| tabs.retain(|other| other != tab));
     let url = tab.url.borrow().clone();
     if !tab.private && !url.is_empty() && url != "about:blank" {
-        CLOSED.with_borrow_mut(|closed| closed.push(store::Page { url, title: tab.title.borrow().clone() }));
+        let page = store::Page { url, title: tab.title.borrow().clone() };
+        CLOSED.with_borrow_mut(|closed| {
+            let id = closed.last().map_or(0, |last| last.id + 1);
+            closed.push(ClosedTab { id, page, icon: tab.icon.borrow().clone(), time: glib::real_time() / 1_000_000 });
+        });
+    }
+    for window in windows() {
+        window.tab_list.closed_changed();
     }
     save_session_soon();
 }
@@ -265,8 +281,22 @@ pub fn tab_with_root(root: &gtk::Widget) -> Option<Tab> {
 fn tab_with_view(view: u64) -> Option<Tab> {
     TABS.with_borrow(|tabs| tabs.iter().find(|tab| view != 0 && tab.view() == view).cloned())
 }
-pub fn take_closed() -> Option<store::Page> {
-    CLOSED.with_borrow_mut(Vec::pop)
+/// The oldest one is the first.
+pub fn closed_tabs() -> Vec<ClosedTab> {
+    CLOSED.with_borrow(Clone::clone)
+}
+/// Forgets a closed tab that is about to be opened again: the last one, unless it says which.
+pub fn take_closed(id: Option<u64>) -> Option<store::Page> {
+    CLOSED.with_borrow_mut(|closed| match id {
+        Some(id) => closed.iter().position(|closed| closed.id == id).map(|index| closed.remove(index)),
+        None => closed.pop(),
+    }).map(|closed| closed.page)
+}
+/// The one that was seen last is the first.
+pub fn recent_tabs(private: bool) -> Vec<Tab> {
+    let mut tabs: Vec<Tab> = TABS.with_borrow(|tabs| tabs.iter().filter(|tab| tab.private == private && !tab.closed.get()).cloned().collect());
+    tabs.sort_by_key(|tab| std::cmp::Reverse(tab.last_shown.get()));
+    tabs
 }
 
 pub fn toast(widget: &impl IsA<gtk::Widget>, text: &str) {

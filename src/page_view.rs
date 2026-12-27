@@ -241,6 +241,11 @@ impl PageView {
         self.imp().frame.borrow().as_ref().map(|frame| frame.texture.clone())
     }
 
+    /// The last frame, which stays when the page is not on the screen, and how much of it is painted.
+    pub fn frame(&self) -> Option<(gdk::Texture, i32, i32)> {
+        self.imp().frame.borrow().as_ref().map(|frame| (frame.texture.clone(), frame.width as i32, frame.height as i32))
+    }
+
     /// Calls back for a key that the page made no use of.
     pub fn connect_shortcut(&self, callback: impl Fn(u32, gdk::ModifierType) + 'static) {
         self.imp().on_shortcut.replace(Some(Box::new(callback)));
