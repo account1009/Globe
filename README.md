@@ -38,7 +38,7 @@ keeps your bookmarks, history and settings.
 
 The single steps:
 
-This needs flatpak, Python and git. The compilers come from the GNOME SDK:
+This needs flatpak, flatpak-builder, Python and git. The compilers come from the GNOME SDK:
 
     flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
       org.freedesktop.Sdk.Extension.llvm22//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
@@ -47,6 +47,9 @@ This needs flatpak, Python and git. The compilers come from the GNOME SDK:
     packaging/flatpak/build.sh --install         # builds the flatpak and installs it for you
     packaging/flatpak/build.sh --bundle          # makes build/GoBird-x86_64.flatpak
     packaging/appimage/build.sh                  # makes build/GoBird-x86_64.AppImage
+
+The flatpak is described in `packaging/flatpak/io.github.fastrizwaan.GoBird.yml`, which `flatpak-builder` can also be used
+with directly, once `scripts/setup-engine.sh` has run.
 
 Without `--get-engine`, it uses the `org.ladybird.Ladybird` 2026.52.0 that you have installed.
 

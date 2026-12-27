@@ -1,0 +1,70 @@
+# Run scripts/setup-engine.sh first: it gets the engine, its source and the generated headers that this uses.
+# Then packaging/flatpak/build.sh, or flatpak-builder with this file.
+id: io.github.fastrizwaan.GoBird
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.llvm22
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: gobird
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-download
+
+build-options:
+  append-path: /usr/lib/sdk/llvm22/bin:/usr/lib/sdk/rust-stable/bin
+  # The engine is packaged as Ladybird built it.
+  no-debuginfo: true
+
+modules:
+  - name: gobird
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network # for the Rust libraries, in the versions and with the checksums of Cargo.lock
+    build-commands:
+      - packaging/stage.sh "$FLATPAK_DEST"
+    sources:
+      - type: dir
+        path: ../../src
+        dest: src
+      - type: dir
+        path: ../../bridge
+        dest: bridge
+      - type: dir
+        path: ../../data
+        dest: data
+      - type: dir
+        path: ../../LICENSES
+        dest: LICENSES
+      - type: file
+        path: ../../LICENSE
+      - type: file
+        path: ../../Cargo.toml
+      - type: file
+        path: ../../Cargo.lock
+      - type: file
+        path: ../../build.rs
+      - type: file
+        path: ../stage.sh
+        dest: packaging
+      # Made by scripts/setup-engine.sh.
+      - type: dir
+        path: ../../engine
+        dest: engine
+      - type: dir
+        path: ../../third_party/ladybird
+        dest: third_party/ladybird
+        skip:
+          - .git
+          - Tests
+      - type: dir
+        path: ../../build/gen
+        dest: build/gen

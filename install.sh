@@ -28,6 +28,8 @@ else
     org.freedesktop.Sdk.Extension.llvm22//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08; do
     flatpak info $part >/dev/null 2>&1 || flatpak install --user --noninteractive flathub $part
   done
+  command -v flatpak-builder >/dev/null || flatpak info org.flatpak.Builder >/dev/null 2>&1 ||
+    flatpak install --user --noninteractive flathub org.flatpak.Builder
   scripts/setup-engine.sh --get-engine
   packaging/flatpak/build.sh --install
 fi

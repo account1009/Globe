@@ -5,7 +5,8 @@ cd "$(dirname "$(realpath "$0")")/.."
 id=io.github.fastrizwaan.GoBird to=$1
 [ -n "$to" ] || { echo "usage: stage.sh <folder>" >&2; exit 1; }
 [ -d engine/libexec ] && [ -d build/gen ] || { echo "Run scripts/setup-engine.sh first." >&2; exit 1; }
-scripts/sdk.sh 'cargo build --release --locked'
+# The build of the flatpak runs in the SDK already.
+if [ -e /.flatpak-info ]; then cargo build --release --locked; else scripts/sdk.sh 'cargo build --release --locked'; fi
 mkdir -p "$to/bin" "$to/lib" "$to/share/icons"
 # The engine, without its Qt interface, command line tools and files for developers.
 cp -a engine/libexec engine/ssl "$to/"
