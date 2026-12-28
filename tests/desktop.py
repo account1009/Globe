@@ -2,7 +2,7 @@
 """Drives Globe on a private headless GNOME display, with real input and screenshots.
 
 usage: desktop.py <output folder> <steps file> [globe arguments...]
-Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | tap X Y | swipe X Y X Y | shot name | size W H | sh command
+Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | tap X Y | swipe X Y X Y [rest] | pinch X Y | shot name | size W H | sh command
 """
 import os, re, subprocess, sys, time
 import gi
@@ -100,7 +100,15 @@ try:
             rdcall('NotifyTouchDown', '(sudd)', stream, 0, x1, y1); time.sleep(.06)
             for i in range(1, 21) if cmd == 'swipe' else ():
                 rdcall('NotifyTouchMotion', '(sudd)', stream, 0, x1 + (x2 - x1) * i / 20, y1 + (y2 - y1) * i / 20); time.sleep(.016)
+            if len(rest.split()) == 5: time.sleep(float(rest.split()[4])) # before the finger is lifted
             rdcall('NotifyTouchUp', '(u)', 0); time.sleep(.1)
+        elif cmd == 'pinch': # two fingers, which go apart from a place
+            x, y = (float(v) * scale for v in rest.split())
+            for i in range(21):
+                for slot, side in ((0, -1), (1, 1)): rdcall('NotifyTouchDown' if i == 0 else 'NotifyTouchMotion', '(sudd)', stream, slot, x, y + side * (60 + 6 * i))
+                time.sleep(.016)
+            for slot in (0, 1): rdcall('NotifyTouchUp', '(u)', slot)
+            time.sleep(.1)
         elif cmd == 'scroll': rdcall('NotifyPointerAxisDiscrete', '(ui)', 0, int(rest)); time.sleep(.1)
         elif cmd == 'text':
             for ch in rest: s = Gdk.unicode_to_keyval(ord(ch)); key(s, True); key(s, False)

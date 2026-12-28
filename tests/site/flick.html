@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><title>Flick</title>
+<style>body { margin: 0 } button { display: block; width: 100%; height: 100px; border: 0; border-bottom: 1px solid gray; font-size: 24px }</style>
+<script>
+for (let i = 0; i < 200; i++) document.write(`<button>${i}</button>`);
+// Tells where the page came to rest, and in how many steps.
+let last = 0, steps = 0, timer;
+onscroll = () => { steps++; clearTimeout(timer); timer = setTimeout(() => {
+    fetch(`/log?moved ${Math.round(scrollY - last)} in ${steps} steps, zoom ${visualViewport.scale.toFixed(1)}`); last = scrollY; steps = 0; }, 300); };
+onclick = () => fetch('/log?clicked');
+</script>

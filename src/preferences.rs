@@ -361,6 +361,7 @@ pub fn show(window: &Window) {
         engine::update_settings(&json!({ "tabs": { "discardHiddenTabsAfterMinutes": UNLOAD_TIMES[row.selected() as usize].0 } }));
     });
     pages.add(&unload);
+    pages.add(&switch("Smooth Touch Scrolling", "On a touchscreen, pages glide on after a flick", "touch-momentum", true));
     pages.add(&switch("Ask Sites Not to Sell Your Data", "Sends the Global Privacy Control signal", "privacy-control", true));
     pages.add(&switch("Inspect Element", "Show it in the menu of pages, for web developers", "developer-tools", false));
 

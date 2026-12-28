@@ -1,0 +1,27 @@
+# A page goes on moving after a flick, but not if the finger rested, nor after a pinch. A tap only stops it.
+wait 5
+swipe 600 600 600 200
+wait 2.5
+swipe 600 600 600 200 0.4
+wait 2
+swipe 600 600 600 200
+tap 600 400
+wait 1.5
+tap 600 400
+wait 1
+key ctrl+comma
+wait 1.5
+move 600 500
+scroll 5
+scroll 5
+wait 1
+shot preference
+click 828 490
+wait 0.5
+key Escape
+wait 1
+swipe 600 600 600 200
+wait 2
+pinch 600 400
+wait 1
+shot pinched

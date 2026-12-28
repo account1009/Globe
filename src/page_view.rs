@@ -10,6 +10,11 @@ const PRECISE_MOMENTUM: i32 = 2;
 const PRECISE_ENDED: i32 = 3;
 /// How many device-independent pixels one notch of a wheel scrolls.
 const NOTCH: f64 = 120.0;
+/// How many milliseconds of a finger's way tell how fast it was as it left the screen.
+const FLICK_TIME: u32 = 100;
+/// The engine lets a page glide on after a flick. Its speed falls by e to the power of this each second, until it is this slow.
+const GLIDE_DECAY: f64 = 5.2;
+const GLIDE_END: f64 = 20.0;
 /// How long a page gets to show a new size by itself, and then between the times that Globe asks for it.
 /// Enough for a tab in the overview on a screen with many pixels.
 const PREVIEW_WIDTH: f32 = 480.0;
@@ -37,6 +42,9 @@ mod imp {
         pub buttons: Cell<u32>,
         pub last_click: Cell<Option<(Instant, u32, f64, f64, i32)>>,
         pub momentum: Cell<Option<gtk::TickCallbackId>>,
+        /// When the page comes to rest after a flick of a finger, if nothing stops it before.
+        pub glides_until: Cell<Option<Instant>>,
+        pub last_frame: Cell<Option<Instant>>,
         /// Whether the page itself fills the screen, which Escape always ends.
         pub fills_screen: Cell<bool>,
         pub im: RefCell<Option<gtk::IMMulticontext>>,
@@ -262,6 +270,7 @@ impl PageView {
         imp.viewport.set((0, 0, 0.0));
         engine::show_frames(view, glib::clone!(#[weak(rename_to = widget)] self, move |frame| {
             widget.imp().frame.replace(Some(frame));
+            widget.imp().last_frame.set(Some(Instant::now()));
             widget.imp().preview.take();
             widget.check_size();
             widget.redraw();
@@ -632,7 +641,11 @@ impl PageView {
 
         let pinch = gtk::GestureZoom::new();
         let last = std::rc::Rc::new(Cell::new(1.0));
-        pinch.connect_begin(glib::clone!(#[strong] last, move |_, _| last.set(1.0)));
+        let pinched = std::rc::Rc::new(Cell::new(false));
+        pinch.connect_begin(glib::clone!(#[strong] last, #[strong] pinched, move |_, _| {
+            last.set(1.0);
+            pinched.set(true);
+        }));
         pinch.connect_scale_changed(glib::clone!(#[weak(rename_to = widget)] self, move |gesture, scale| {
             let before = last.replace(scale);
             let (x, y) = gesture.bounding_box_center().unwrap_or(widget.imp().pointer.get());
@@ -641,25 +654,71 @@ impl PageView {
         }));
         self.add_controller(pinch);
 
-        // A finger on a touchscreen drags the page.
+        // A finger on a touchscreen drags the page. The engine lets it glide on after a flick.
         let touch = gtk::GestureDrag::builder().touch_only(true).build();
-        let moved = std::rc::Rc::new(Cell::new((0.0, 0.0)));
-        touch.connect_drag_begin(glib::clone!(#[weak(rename_to = widget)] self, #[strong] moved, move |_, x, y| {
-            widget.imp().pointer.set((x, y));
-            moved.set((0.0, 0.0));
+        let is = |gesture: &gtk::GestureDrag, kind| gesture.current_event().is_some_and(|event| event.event_type() == kind);
+        let way = std::rc::Rc::new(RefCell::new(VecDeque::<(u32, f64, f64)>::new()));
+        let caught = std::rc::Rc::new(Cell::new(false));
+        touch.connect_drag_begin(glib::clone!(#[weak(rename_to = widget)] self, #[strong] way, #[strong] caught, #[strong] pinched, move |gesture, x, y| {
+            let imp = widget.imp();
+            widget.stop_momentum();
+            // A page that came to its end stands still before its time.
+            let glides = imp.glides_until.take().is_some_and(|end| Instant::now() < end);
+            caught.set(glides && imp.last_frame.get().is_some_and(|frame| frame.elapsed() < Duration::from_millis(100)));
+            // The finger that stays after a pinch begins another drag.
+            if is(gesture, gdk::EventType::TouchBegin) {
+                pinched.set(false);
+            }
+            imp.pointer.set((x, y));
+            // This stops the page.
+            widget.send_scroll(0.0, 0.0, true, PRECISE_ONGOING, gdk::ModifierType::empty());
+            way.replace(VecDeque::from([(gesture.current_event_time(), 0.0, 0.0)]));
         }));
-        touch.connect_drag_update(glib::clone!(#[weak(rename_to = widget)] self, #[strong] moved, move |_, x, y| {
-            let before = moved.replace((x, y));
+        touch.connect_drag_update(glib::clone!(#[weak(rename_to = widget)] self, #[strong] way, move |gesture, x, y| {
+            let before = way.borrow().back().map_or((0.0, 0.0), |last| (last.1, last.2));
+            let now = gesture.current_event_time();
+            let mut way = way.borrow_mut();
+            way.push_back((now, x, y));
+            while way.len() > 2 && now.wrapping_sub(way[0].0) > FLICK_TIME {
+                way.pop_front();
+            }
+            drop(way);
             widget.send_scroll(before.0 - x, before.1 - y, true, PRECISE_ONGOING, gdk::ModifierType::empty());
         }));
-        touch.connect_drag_end(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| {
+        touch.connect_drag_end(glib::clone!(#[weak(rename_to = widget)] self, move |gesture, x, y| {
+            let end = || widget.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+            // The engine leaves a page alone that got some momentum from here, even none.
+            let rest = || widget.send_scroll(0.0, 0.0, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
+            // It also ends as a second finger comes down.
+            if pinched.get() || !is(gesture, gdk::EventType::TouchEnd) {
+                rest();
+                return end();
+            }
             if x.hypot(y) < 8.0 {
+                rest();
+                end();
                 widget.grab_focus();
+                // A tap on a moving page only stops it.
+                if caught.get() {
+                    return;
+                }
                 for kind in [2, 0, 1] {
                     widget.send_mouse(kind, if kind == 2 { 0 } else { 1 }, gdk::ModifierType::empty(), 1);
                 }
-            } else {
-                widget.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+                return;
+            }
+            if !store::flag("touch-momentum", true) {
+                rest();
+                return end();
+            }
+            end();
+            // A finger that rested before it was lifted has no speed left.
+            let now = gesture.current_event_time();
+            let start = way.borrow().iter().copied().find(|at| now.wrapping_sub(at.0) <= FLICK_TIME);
+            if let Some(start) = start.filter(|start| now != start.0) {
+                let speed = (x - start.1).hypot(y - start.2) * 1000.0 / now.wrapping_sub(start.0) as f64;
+                let seconds = (speed / GLIDE_END).max(1.0).ln() / GLIDE_DECAY;
+                widget.imp().glides_until.set(Some(Instant::now() + Duration::from_secs_f64(seconds)));
             }
         }));
         self.add_controller(touch);
