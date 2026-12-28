@@ -12,6 +12,8 @@ use gtk::{glib, glib::translate::ToGlibPtr, prelude::*};
 const MIN_WIDTH: i32 = 20;
 /// Below this, there is only room for the icon. A tab lays itself out with negative widths if it gets much narrower.
 const ICON_ONLY: i32 = 56;
+/// Between the icon and the title in the layout of Chrome, besides their margins of 6.
+const ICON_GAP: i32 = 3;
 
 mod imp {
     use super::*;
@@ -116,7 +118,7 @@ mod imp {
             } else if child.is::<gtk::Image>() {
                 let wide = wish(&child);
                 place(&child, start, wide);
-                start += wide;
+                start += wide + ICON_GAP;
             } else if child.has_css_class("tab-close-button") {
                 end -= wish(&child);
             }
