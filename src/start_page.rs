@@ -2,7 +2,7 @@
 //! What a new tab shows: the bookmarks, with pictures of their pages, and the sites that are visited most.
 use crate::{app, library, menu, shortcuts, store::{self, Page}, window::Window};
 use adw::prelude::*;
-use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
+use gtk::{gdk, gdk_pixbuf::{Colorspace, InterpType, Pixbuf}, gio, glib};
 use std::{cell::RefCell, rc::{Rc, Weak}};
 
 /// The names of the sizes, and how wide a tile is then.
@@ -271,8 +271,13 @@ fn choose_background(window: &Window, done: impl Fn() + 'static) {
             let saved = image.and_then(|image| {
                 let shrink = (BACKGROUND_SIZE as f64 / image.width().max(image.height()) as f64).min(1.0);
                 let size = |length: i32| ((length as f64 * shrink) as i32).max(1);
-                let image = image.scale_simple(size(image.width()), size(image.height()), gtk::gdk_pixbuf::InterpType::Bilinear)?;
-                image.savev(background_path(), "jpeg", &[("quality", "90")]).ok()
+                let (width, height) = (size(image.width()), size(image.height()));
+                // On white, since a JPEG has nothing that can be seen through, and gdk-pixbuf saves one without colors from such an image.
+                let flat = Pixbuf::new(Colorspace::Rgb, false, 8, width, height)?;
+                flat.fill(0xffffffff);
+                let scale = |new: i32, old: i32| new as f64 / old as f64;
+                image.composite(&flat, 0, 0, width, height, 0.0, 0.0, scale(width, image.width()), scale(height, image.height()), InterpType::Bilinear, 255);
+                flat.savev(background_path(), "jpeg", &[("quality", "90")]).ok()
             });
             if saved.is_none() {
                 return app::toast(&window, "This image cannot be used");
