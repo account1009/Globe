@@ -116,6 +116,10 @@ fn page_from_json(value: &Value) -> Option<Page> {
 pub fn text(key: &str) -> Option<String> {
     with(|store| store.settings[key].as_str().map(String::from))
 }
+/// Whether windows look like those of Chrome, which they do unless the style of GNOME was chosen.
+pub fn chrome_style() -> bool {
+    text("layout").as_deref() != Some("gnome")
+}
 pub fn flag(key: &str, default: bool) -> bool {
     with(|store| store.settings[key].as_bool().unwrap_or(default))
 }

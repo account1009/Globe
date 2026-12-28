@@ -592,7 +592,7 @@ impl Window {
 
     /// Puts the tabs and buttons where the chosen layout has them. A narrow window looks the same in both.
     pub fn lay_out(&self) {
-        let chrome = store::text("layout").as_deref() == Some("chrome");
+        let chrome = store::chrome_style();
         let narrow = self.narrow.get();
         if self.like_chrome.replace(chrome) != chrome {
             let list = &self.tab_list.button;

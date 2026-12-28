@@ -207,9 +207,8 @@ fn theme_row(title: &str, names: [&str; 3], key: &'static str) -> adw::ComboRow 
 
 /// Whether windows look like those of GNOME, or have the tabs, sizes and colors of Chrome.
 fn style_row() -> adw::ComboRow {
-    let chrome = store::text("layout").as_deref() == Some("chrome");
     let row = adw::ComboRow::builder().title("Application Style").subtitle("How tabs, the toolbar and the address look")
-        .model(&gtk::StringList::new(&["GNOME", "Chrome"])).selected(chrome as u32).build();
+        .model(&gtk::StringList::new(&["GNOME", "Chrome"])).selected(store::chrome_style() as u32).build();
     row.connect_selected_notify(|row| {
         store::set("layout", if row.selected() == 1 { "chrome" } else { "gnome" });
         app::windows().iter().for_each(Window::lay_out);

@@ -1,5 +1,16 @@
-# The layout of Chrome, chosen while the window is open, and the usual one again.
+# The style of Chrome, which is the default, and that of GNOME, chosen while the window is open.
 wait 4.5
+shot start
+key ctrl+comma
+wait 1.2
+click 600 168
+wait 0.6
+key Up
+key Return
+wait 1
+shot gnome
+key Escape
+wait 1
 key ctrl+comma
 wait 1.2
 click 600 168
@@ -51,4 +62,4 @@ key Return
 wait 1
 key Escape
 wait 1
-shot globe_again
+shot gnome_again

@@ -6,7 +6,7 @@ A web browser for GNOME, on the engine of [Ladybird](https://ladybird.org).
 
 - **The engine is Ladybird's own**, as that project builds it, and unchanged in how it works.
 - **The interface is Globe's own.** It is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its
-  layout follows GNOME Web 51, but it contains none of GNOME Web's code.
+  two styles follow Chrome and GNOME Web 51, but it contains none of their code.
 
 Globe was called GoBird before version 0.3.0. The two are separate apps, so Globe starts without the bookmarks, history and
 tabs of GoBird.
@@ -22,7 +22,8 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
 - **Dark websites**: in the dark style, Globe also darkens websites that only have a light one. Preferences can turn it off
 - A start page with your bookmarks as pictures of their pages, and the websites that you visit most. Search the bookmarks, drag them
   into order, and choose the columns, rows, sizes and a background image. Or have any website for new tabs
-- **Two styles**: that of GNOME, or tabs, sizes and colors like those of Chrome. Choose in Preferences, Application Style
+- **Two styles**: tabs, sizes and colors like those of Chrome, which is the default, or the style of GNOME. Choose in Preferences,
+  Application Style
 - **Shortcuts that you can change**, in the preferences or in a text file that you can copy to another computer
 - **Extensions** made for Firefox (experimental), such as uBlock Origin, with their buttons, popups, menus and shortcuts
 - A blocker for ads and trackers, which you can turn on in the preferences. It does not stop the ads in YouTube videos,
@@ -61,14 +62,6 @@ settings.
 
 ## Screenshots
 
-### Dark
-
-![36 open tabs, with the preview of one](screenshots/dark.png)
-
-| The websites visited most | The list of tabs |
-| --- | --- |
-| ![The start page in the dark style](screenshots/dark-new-tab.png) | ![The list of tabs in the dark style](screenshots/dark-tab-list.png) |
-
 ### The Chrome style
 
 ![A website in the Chrome style, dark](screenshots/chrome-dark.png)
@@ -77,7 +70,15 @@ settings.
 | --- | --- |
 | ![The panel of a website in the Chrome style](screenshots/chrome-dark-website.png) | ![The list of tabs in the Chrome style](screenshots/chrome-dark-tab-list.png) |
 
-### Light
+### The GNOME style, dark
+
+![36 open tabs, with the preview of one](screenshots/dark.png)
+
+| The websites visited most | The list of tabs |
+| --- | --- |
+| ![The start page in the dark style](screenshots/dark-new-tab.png) | ![The list of tabs in the dark style](screenshots/dark-tab-list.png) |
+
+### The GNOME style, light
 
 ![36 open tabs in the light style](screenshots/tabs.png)
 
