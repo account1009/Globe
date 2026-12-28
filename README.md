@@ -37,13 +37,15 @@ The engine is young. Expect pages that look wrong or do not work, and keep anoth
 
 ### Extensions
 
-Open an extension on [addons.mozilla.org](https://addons.mozilla.org), choose “Download file” below the big button, and
-then “Install” in the message that appears. “Extensions” in the main menu lists what is installed, and also installs files.
+“Extensions → Get Extensions” in the main menu opens [addons.mozilla.org](https://addons.mozilla.org). Open an extension
+there, choose “Download file” below the big button, and then “Install” in the message that appears. “Manage Extensions”
+lists what is installed, and also installs files.
 An extension runs in incognito windows only if you allow it there.
 
-After you install uBlock Origin, give it a few minutes to update its lists. Until then, YouTube may still show ads.
+Against the ads in YouTube videos, take uBlock Origin, not uBlock Origin Lite, which lets some through. Give it a few
+minutes after the installation to update its lists. Until then, YouTube may still show ads.
 
-Not every extension works. Sidebars are missing, and extensions get nothing from your bookmarks, history and closed tabs.
+Not every extension works, and themes do not. Sidebars are missing, and extensions get nothing from your bookmarks, history and closed tabs.
 Globe installs extensions that Mozilla signed. For others, turn on “Allow unsigned extensions” in the engine's own
 settings.
 

@@ -21,6 +21,7 @@ mod tab_card;
 mod tab_list;
 mod tiny_tabs;
 mod window;
+mod xpi;
 
 pub const APP_ID: &str = "io.github.fastrizwaan.Globe";
 

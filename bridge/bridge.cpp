@@ -731,8 +731,12 @@ public:
         // The same few icons come with each change of a badge, so each is only sent once for as long as it is in use.
         u64 id = 14695981039346656037ull;
         auto add = [&](u64 value) { id = (id ^ value) * 1099511628211ull; };
+        // Extensions also hand over pixels as a canvas has them.
+        bool is_rgba = bitmap.format() == Gfx::BitmapFormat::RGBA8888 || bitmap.format() == Gfx::BitmapFormat::RGBx8888;
+        bool is_premultiplied = bitmap.alpha_type() == Gfx::AlphaType::Premultiplied;
         add(bitmap.width());
         add(bitmap.height());
+        add(is_rgba * 2 + is_premultiplied);
         for (int y = 0; y < bitmap.height(); ++y) {
             auto const* line = bitmap.scanline(y);
             for (int x = 0; x < bitmap.width(); ++x)
@@ -742,7 +746,7 @@ public:
         if (!m_sent_icons.contains(id)) {
             m_sent_icons.set(id);
             Event event(GB_EVENT_EXTENSION_ICON);
-            event.id(id).nums(bitmap.width(), bitmap.height(), static_cast<i64>(bitmap.pitch()));
+            event.id(id).nums(bitmap.width(), bitmap.height(), static_cast<i64>(bitmap.pitch()), is_rgba * 2 + is_premultiplied);
             event.event.data = bitmap.scanline_u8(0);
             event.send();
         }

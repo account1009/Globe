@@ -58,7 +58,13 @@ fn text(value: &Value) -> String {
 
 pub fn icon_arrived(event: Event) {
     let Some(data) = event.data else { return };
-    let texture = gdk::MemoryTexture::new(event.a as i32, event.b as i32, gdk::MemoryFormat::B8g8r8a8Premultiplied, &glib::Bytes::from_owned(data), event.c as usize);
+    let format = match event.d {
+        3 => gdk::MemoryFormat::R8g8b8a8Premultiplied,
+        2 => gdk::MemoryFormat::R8g8b8a8,
+        1 => gdk::MemoryFormat::B8g8r8a8Premultiplied,
+        _ => gdk::MemoryFormat::B8g8r8a8,
+    };
+    let texture = gdk::MemoryTexture::new(event.a as i32, event.b as i32, format, &glib::Bytes::from_owned(data), event.c as usize);
     ICONS.with_borrow_mut(|icons| icons.insert(event.id, texture.upcast()));
 }
 
@@ -284,12 +290,14 @@ fn list_popover(button: &gtk::MenuButton) -> gtk::Popover {
         rows.append(&row);
     }
     rows.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
-    let manage = gtk::Button::builder().label("Manage Extensions").css_classes(["flat"]).build();
-    manage.connect_clicked(glib::clone!(#[weak] popover, #[weak] button, move |_| {
-        popover.popdown();
-        let _ = button.activate_action("win.extensions", None);
-    }));
-    rows.append(&manage);
+    for (label, action) in [("Get Extensions", "win.get-extensions"), ("Manage Extensions", "win.extensions")] {
+        let item = gtk::Button::builder().label(label).css_classes(["flat"]).build();
+        item.connect_clicked(glib::clone!(#[weak] popover, #[weak] button, move |_| {
+            popover.popdown();
+            let _ = button.activate_action(action, None);
+        }));
+        rows.append(&item);
+    }
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true)
         .max_content_height(480).child(&rows).build();
     popover.set_child(Some(&scroll));
@@ -553,6 +561,10 @@ pub fn notice(title: &str, body: &str) {
 
 pub fn install(path: &std::path::Path) {
     use std::os::unix::ffi::OsStrExt;
+    // The engine would install a theme, but nothing uses it.
+    if crate::xpi::is_theme(path) {
+        return notice("Themes Are Not Supported", "This is a theme for Firefox, which would change nothing in Globe. Extensions of other kinds can be installed.");
+    }
     if let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
         unsafe { ffi::gb_install_extension(path.as_ptr()) };
     }

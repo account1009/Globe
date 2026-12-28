@@ -94,9 +94,12 @@ fn menu(sections: &[&[(&str, &str)]]) -> gio::Menu {
 fn menu_button() -> gtk::MenuButton {
     let main = menu(&[
         &[("_New Window", "app.new-window"), ("New _Incognito Window", "app.new-private-window"), ("Reopen Closed _Tab", "win.reopen-tab"), ("_Fullscreen", "win.fullscreen")],
-        &[("Histo_ry", "win.history"), ("_Downloads", "win.downloads"), ("E_xtensions", "win.extensions")],
+        &[("Histo_ry", "win.history"), ("_Downloads", "win.downloads")],
         &[("Pr_eferences", "app.preferences"), ("_Keyboard Shortcuts", "app.shortcuts"), ("_About Globe", "app.about")],
     ]);
+    if let Some(library) = main.item_link(1, gio::MENU_LINK_SECTION).and_downcast::<gio::Menu>() {
+        library.append_submenu(Some("E_xtensions"), &menu(&[&[("_Get Extensions", "win.get-extensions"), ("_Manage Extensions", "win.extensions")]]));
+    }
     gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main Menu").menu_model(&main).build()
 }
 
@@ -304,10 +307,11 @@ impl Window {
         add("bookmarks", |w| w.sidebar.set_show_sidebar(!w.sidebar.shows_sidebar()));
         add("history", library::show_history);
         add("downloads", library::show_downloads);
-        add("extensions", |w| {
-            let tab = w.current().filter(Tab::is_start_page).unwrap_or_else(|| w.add_tab(None, true));
-            tab.load("about:extensions");
-        });
+        fn open(w: &Window, address: &str) {
+            w.current().filter(Tab::is_start_page).unwrap_or_else(|| w.add_tab(None, true)).load(address);
+        }
+        add("extensions", |w| open(w, "about:extensions"));
+        add("get-extensions", |w| open(w, "https://addons.mozilla.org/firefox/extensions/"));
         add("menu", |w| {
             w.show_bars(true);
             w.menu_buttons[w.narrow.get() as usize].popup();
