@@ -35,6 +35,8 @@ pub struct Inner {
     waiting: RefCell<Option<Waiting>>,
     /// The bookmark that is being opened, whose website may lead to another address.
     bookmark: RefCell<Option<String>>,
+    /// The same once its page has come, with the address of that.
+    bookmarked_page: RefCell<Option<(String, String)>>,
     /// The bookmark whose page has loaded, and has to be seen for a picture of it.
     picture_due: RefCell<Option<String>>,
     /// The engine shows why it could not load the page.
@@ -102,7 +104,7 @@ impl Tab {
             root, page, private, is_popup, stack, crash, link,
             url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
             icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
-            closed: Default::default(), close_requested: Default::default(), waiting: Default::default(), bookmark: Default::default(), picture_due: Default::default(), failed: Default::default(),
+            closed: Default::default(), close_requested: Default::default(), waiting: Default::default(), bookmark: Default::default(), bookmarked_page: Default::default(), picture_due: Default::default(), failed: Default::default(),
         }));
         let weak = Rc::downgrade(&tab.0);
         tab.page.connect_shortcut(move |key, state| {
@@ -158,6 +160,9 @@ impl Tab {
     pub fn visited(&self, url: &str, title: &str) {
         let shown = self.title.borrow();
         self.failed.set(title.is_empty() && !shown.is_empty() && *shown != url);
+        // The bookmark is the first page after it was opened, and not one that a link on it led to before it had loaded.
+        let opened = self.bookmark.take();
+        self.bookmarked_page.replace(opened.map(|bookmark| (bookmark, url.to_owned())));
     }
 
     /// Keeps what the page looks like for the start page, if it is a bookmark.
@@ -286,7 +291,8 @@ impl Tab {
                 app::save_session_soon();
                 app::trim_memory_soon();
                 if event.text() != "about:blank" {
-                    let bookmark = self.bookmark.take().unwrap_or_else(|| self.url.borrow().clone());
+                    let url = self.url.borrow().clone();
+                    let bookmark = self.bookmarked_page.take().filter(|(_, page)| *page == url).map_or(url, |(bookmark, _)| bookmark);
                     self.picture_due.replace((!self.private && store::is_bookmarked(&bookmark)).then_some(bookmark));
                     self.take_due_picture();
                 }
