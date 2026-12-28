@@ -478,7 +478,8 @@ impl PageView {
         }
         let scale = self.scale();
         let (x, y) = self.imp().pointer.get();
-        unsafe { ffi::gb_view_scroll(view, x * scale, y * scale, dx * scale, dy * scale, precise, phase, modifiers(state)) };
+        // The place is in pixels of the screen, but the distance is in those of the page.
+        unsafe { ffi::gb_view_scroll(view, x * scale, y * scale, dx, dy, precise, phase, modifiers(state)) };
     }
 
     fn stop_momentum(&self) {
