@@ -141,15 +141,21 @@ version and commit in `scripts/setup-engine.sh`, and a bridge that fits its mess
 
 ### New versions of Ladybird
 
-GitHub looks for one every day (`.github/workflows/engine-update.yml`). It builds Globe with it and loads a test page in
-the result. If that works, it opens a pull request, and otherwise an issue. After merging, raise the version in
-`Cargo.toml` and the metainfo, and push a tag to publish it. For this to work, *Settings → Actions → General* of the
-repository has to allow GitHub Actions to create pull requests.
+GitHub looks for one every day (`.github/workflows/engine-update.yml`), builds Globe with it, and tests the result with
+mouse, keyboard and finger (`tests/check.sh`).
+
+- **A bugfix release**, such as 2026.52.1 after 2026.52.0, is published by itself, as the next bugfix version of Globe.
+- **A bigger release**, such as 2026.53.0, waits for a person. A pull request has the packages to try, and says how to
+  publish them. If *Settings → Actions → General* does not allow GitHub Actions to create pull requests, it is an issue.
+- A bugfix release waits as well if `main` has changes that are not published yet, or if the messages between the engine
+  and Globe changed, as `bridge/` may have to follow.
+- If the build or a test fails, there is an issue, and nothing is published.
 
 To do the same by hand:
 
     scripts/update-engine.sh                     # moves to the newest release
     scripts/setup-engine.sh --get-engine         # then build and test as above
+    scripts/new-version.py next "What is new"    # the version of Globe, then commit it and push a tag such as v0.3.2
 
 | Folder | Content |
 | --- | --- |

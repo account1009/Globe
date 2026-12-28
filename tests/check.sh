@@ -1,0 +1,37 @@
+#!/bin/sh
+# Uses a Globe with mouse, keyboard and finger, and checks what its pages tell. It needs what desktop.py does, but no graphics card.
+# usage: check.sh <output folder> <program>
+here=$(dirname "$(realpath "$0")"); out=$(realpath -m "$1") failed=0
+export GLOBE=$2
+mkdir -p "$out/steps"
+# A software renderer needs more time at the start.
+for name in dialogs input narrow_touch flick_touch tabs; do sed '0,/^wait .*/s//wait 12/' "$here/$name.steps" > "$out/steps/$name.steps"; done
+expect() { # <scenario> <line>...
+  name=$1; shift
+  for line; do
+    grep -qE "^$line" "$out/$name.log" "$out/$name.out" -h || { echo "$name: nothing says \"$line\""; failed=1; bad="$bad $name"; }
+  done
+}
+try() {
+  "$here/run.sh" "$out" "$@" > /dev/null 2>&1
+  for steps; do
+    case $(basename "$steps" .steps) in
+      dialogs) expect dialogs 'page: alert done' 'page: confirm true' 'page: prompt zed' 'page: select two' 'page: date 2' 'page: signed in' 'the app is still running';;
+      input) expect input 'page: input éxe' 'the app is still running';;
+      narrow_touch) expect narrow_touch 'page: scrolled true' 'the app is still running';;
+      flick_touch) expect flick_touch 'page: moved 400 ' 'page: clicked' 'the app is still running';;
+      tabs) expect tabs 'the app exited with 0';;
+    esac
+  done
+}
+# Two at a time, and once more what failed, as a busy computer can miss a step.
+bad=
+try "$out/steps/dialogs.steps" "$out/steps/input.steps"
+try "$out/steps/narrow_touch.steps" "$out/steps/flick_touch.steps"
+try "$out/steps/tabs.steps"
+if [ $failed = 1 ]; then
+  echo "Once more:$bad"; again=$(printf '%s\n' $bad | sort -u); failed=0
+  for name in $again; do try "$out/steps/$name.steps"; done
+fi
+[ $failed = 0 ] && echo "Globe does what the tests expect."
+exit $failed

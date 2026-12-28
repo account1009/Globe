@@ -1,5 +1,10 @@
-# Looks for a new release of Ladybird every day. If Globe builds with it and loads a page, this opens a pull request, and
-# otherwise an issue. Each release is tried once; "Run workflow" tries it again.
+# Looks for a new release of Ladybird every day, builds Globe with it, and tests that.
+# - A bugfix release, such as 2026.52.1 after 2026.52.0, is published as the next bugfix version of Globe by itself.
+# - A bigger one, such as 2026.53.0, waits: this opens a pull request, or an issue, with the packages to try.
+#   So does a bugfix release if Globe has changes that are not published yet, or if the messages between the engine and
+#   Globe changed, as then somebody has to look whether bridge/ has to follow.
+# - If the build or a test fails, this opens an issue.
+# Each release is tried once; "Run workflow" tries it again.
 name: Engine update
 on:
   schedule:
@@ -22,8 +27,11 @@ jobs:
     outputs:
       version: ${{ steps.newest.outputs.version }}
       commits: ${{ steps.newest.outputs.commits }}
+      why-not: ${{ steps.kind.outputs.why-not }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Look for a new release
         id: newest
         env:
@@ -41,6 +49,28 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commits=${newest#* }" >> "$GITHUB_OUTPUT"
+      - name: See whether it can be published without a person
+        id: kind
+        if: steps.newest.outputs.version != ''
+        env:
+          VERSION: ${{ steps.newest.outputs.version }}
+        run: |
+          have=$(sed -n 's/^version=//p' scripts/setup-engine.sh)
+          tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          why=
+          [ "${VERSION%.*}" = "${have%.*}" ] || why="Ladybird $VERSION is more than a bugfix release."
+          for file in HubClient.ipc HubServer.ipc; do
+            for version in "$have" "$VERSION"; do
+              curl -sSfL --retry 3 -o "$RUNNER_TEMP/$version-$file" "https://raw.githubusercontent.com/LadybirdBrowser/ladybird/$version/Services/Hub/$file"
+            done
+            cmp -s "$RUNNER_TEMP/$have-$file" "$RUNNER_TEMP/$VERSION-$file" ||
+              why="$why The messages in Services/Hub/$file changed, so please look whether bridge/ has to follow."
+          done
+          if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then why="$why Globe ${tag#v} is not published yet."
+          elif ! git diff --quiet "$tag" HEAD -- src bridge data packaging scripts build.rs Cargo.toml Cargo.lock; then
+            why="$why Globe has changes since $tag that are not published yet."
+          fi
+          echo "why-not=${why# }" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -54,7 +84,9 @@ jobs:
     needs: [check, build]
     if: always() && (needs.build.result == 'success' || needs.build.result == 'failure')
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     permissions:
+      actions: write
       contents: write
       issues: write
       pull-requests: write
@@ -62,23 +94,57 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.version }}
       COMMITS: ${{ needs.check.outputs.commits }}
+      WHY_NOT: ${{ needs.check.outputs.why-not }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
-      - name: Open a pull request
+      - name: Move to the new release
         if: needs.build.result == 'success'
         run: |
-          branch=ladybird-$VERSION
           scripts/update-engine.sh "$VERSION" $COMMITS
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Publish it
+        if: needs.build.result == 'success' && needs.check.outputs.why-not == ''
+        run: |
+          globe=$(scripts/new-version.py next "The engine is Ladybird $VERSION, which fixes bugs of the last one")
+          git commit -am "Globe $globe, with Ladybird $VERSION"
+          git tag "v$globe"
+          # If main moved on in the meantime, neither goes through, and tomorrow is another day.
+          git push --atomic origin HEAD:main "v$globe"
+          # What a workflow pushes does not start others by itself.
+          gh workflow run packages.yml --ref "v$globe"
+          for _ in $(seq 20); do
+            sleep 6
+            run=$(gh run list --workflow packages.yml --branch "v$globe" --limit 1 --json databaseId --jq '.[].databaseId')
+            [ -z "$run" ] || break
+          done
+          if [ -z "$run" ] || ! gh run watch "$run" --interval 60 --exit-status > /dev/null; then
+            gh issue create --title "Globe $globe could not be published" --body "It has Ladybird $VERSION, and its tag is there, but [the workflow](https://github.com/$GITHUB_REPOSITORY/actions/runs/$run) for its packages failed. If it was only a download that failed, start that one again."
+            exit 1
+          fi
+      - name: Ask for a test
+        if: needs.build.result == 'success' && needs.check.outputs.why-not != ''
+        run: |
+          branch=ladybird-$VERSION
           git switch -c "$branch"
           git commit -am "Update the engine to Ladybird $VERSION"
           git push --force origin "$branch"
           [ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ] || exit 0
-          gh pr create --head "$branch" --title "Update the engine to Ladybird $VERSION" --body "Globe builds with Ladybird $VERSION, and loads a test page. The packages to try are at the end of [this run]($RUN).
+          cat > body.md <<EOF
+          Globe builds with [Ladybird $VERSION](https://github.com/LadybirdBrowser/ladybird/releases/tag/$VERSION), and passes the automatic tests. It is not published by itself: $WHY_NOT
 
-          Before merging, please try tabs, downloads, video and dialogs. To publish it, raise the version of Globe and push a tag."
+          **Packages to try** are at the end of [this run]($RUN). Please look at tabs, downloads, video, dialogs and a few websites.
+
+          **To publish it**, merge the branch \`$branch\`, and on \`main\`:
+
+              scripts/new-version.py next "What is new"
+              git commit -am "Globe <version>" && git tag v<version> && git push --atomic origin main v<version>
+          EOF
+          title="Update the engine to Ladybird $VERSION"
+          # The repository may not let workflows open pull requests.
+          gh pr create --head "$branch" --title "$title" --body-file body.md ||
+            gh issue create --title "$title" --body-file body.md
       - name: Open an issue
         if: needs.build.result == 'failure'
         run: |
