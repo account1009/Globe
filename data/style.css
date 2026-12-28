@@ -41,27 +41,40 @@ window.chrome.dark:not(.incognito) toolbarview.browser > .top-bar.raised { backg
 window.chrome.dark:not(.incognito):not(.narrow) .location { background-color: #282828; box-shadow: 0 0 0 1px #1c1c1c; }
 window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button, window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome.dark:not(.incognito):not(.narrow) .location entry { background-color: #282828; }
 window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #333333; }
-window.chrome:not(.narrow) .location .site-menu image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
+window.chrome:not(.narrow) .location .site-menu > button image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome:not(.narrow) .location .linked > button.address { padding: 0 12px 0 3px; font-weight: normal; }
 /* With the line around it, the address is 34px high, with 6px above and below. */
 window.chrome:not(.narrow) .location .linked > button, window.chrome:not(.narrow) .location .linked > menubutton > button, window.chrome:not(.narrow) .location entry { min-height: 32px; }
 window.chrome:not(.narrow) .location { margin: 1px; }
 /* Half of the ring is outside of the entry, which cannot draw there. */
-window.chrome:not(.narrow):not(.incognito) .location:focus-within { box-shadow: 0 0 0 1px #0b57d0; background-color: #0b57d0; }
+window.chrome:not(.narrow):not(.incognito) .location.editing { box-shadow: 0 0 0 1px #0b57d0; background-color: #0b57d0; }
 window.chrome:not(.narrow):not(.incognito) .location entry:focus-within { background-color: white; outline: 1px solid #0b57d0; outline-offset: -1px; }
-window.chrome.dark:not(.narrow):not(.incognito) .location:focus-within { box-shadow: 0 0 0 1px #a8c7fa; background-color: #a8c7fa; }
+window.chrome.dark:not(.narrow):not(.incognito) .location.editing { box-shadow: 0 0 0 1px #a8c7fa; background-color: #a8c7fa; }
 window.chrome.dark:not(.narrow):not(.incognito) .location entry:focus-within { background-color: #3c3c3c; outline-color: #a8c7fa; }
 window.chrome:not(.narrow) .location entry > image.left { opacity: 1; }
 window.chrome popover.tab-card label.caption { font-size: inherit; opacity: .8; }
 window.chrome:not(.incognito) popover.tab-card > contents { background-color: #fdfdfc; border-color: #e0e2ec; border-radius: 9px; }
 window.chrome.dark:not(.incognito) popover.tab-card > contents { color: #e3e3e3; background-color: #1f1f1f; border-color: #444746; }
 window.chrome popover.tab-card > contents > box { border-radius: 8px; }
+/* The panel of a website. */
+popover.site-panel > contents { padding: 0 0 8px 0; border-radius: 12px; }
+window.chrome:not(.incognito) popover.site-panel > contents { background-color: #fdfdfc; border: 1px solid #e0e2ec; }
+window.chrome.dark:not(.incognito) popover.site-panel > contents { color: #e3e3e3; background-color: #1f1f1f; border: 1px solid #444746; }
+.site-panel .top { padding: 14px 12px 8px 20px; }
+.site-panel .site-name { font-size: 1.25em; }
+.site-panel .row { min-height: 36px; padding: 3px 20px; border-radius: 0; font-weight: normal; }
+.site-panel box.row { padding-right: 12px; }
+.site-panel box.row button { min-height: 28px; padding-top: 0; padding-bottom: 0; font-weight: normal; }
+.site-panel box.row button.circular { min-width: 28px; padding: 0; }
+.site-panel button.row:hover { background-color: alpha(currentColor, .08); }
+.site-panel button.row:active { background-color: alpha(currentColor, .14); }
+.site-panel separator { margin: 8px 20px; }
 /* What is typed begins where the address does. */
 window.chrome:not(.narrow) .location entry { padding-left: 9px; padding-right: 9px; }
 window.chrome:not(.narrow) .location entry > image.left:dir(ltr) { margin-left: 0; margin-right: 12px; }
 window.chrome:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 12px; margin-right: 0; }
 window.chrome:not(.narrow) headerbar > windowhandle > box { padding-top: 6px; padding-bottom: 3px; }
-window.chrome:not(.narrow) headerbar box > button.image-button { margin-left: -2px; margin-right: -2px; }
+window.chrome:not(.narrow) headerbar box.buttons > button.image-button { margin-left: -2px; margin-right: -2px; }
 .incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome.incognito .top-bar.raised { background-image: none; }
 window.chrome toolbarview > .top-bar:backdrop > windowhandle { filter: none; }

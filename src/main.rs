@@ -15,6 +15,7 @@ mod preferences;
 mod relay;
 mod shortcut_editor;
 mod shortcuts;
+mod site_panel;
 mod start_page;
 mod store;
 mod tab;

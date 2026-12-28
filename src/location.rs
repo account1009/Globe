@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The address bar in the middle of the header bar. It shows the site between the site menu and the reload button, and
 //! turns into a text entry with suggestions below it once it is clicked.
-use crate::{app, engine, shortcuts, store, tab::Tab};
+use crate::{app, engine, shortcuts, site_panel::SitePanel, store, tab::Tab};
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
@@ -26,6 +26,9 @@ pub struct Inner {
     /// Whether the page is bookmarked, muted and plays sound in the menu as it is.
     site_menu_for: Cell<Option<(bool, bool, bool)>>,
     site_menu_button: gtk::MenuButton,
+    /// One of these two belongs to the button, depending on the layout.
+    site_popover: gtk::Popover,
+    site_panel: SitePanel,
     zoom: gtk::Button,
     pub reload: gtk::Button,
     row: gtk::Box,
@@ -115,6 +118,7 @@ impl Location {
         let site_menu = gio::Menu::new();
         let (site_menu_button, zoom) = site_menu_button(&site_menu);
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Reload").action_name("win.reload").build();
+        let site_popover = site_menu_button.popover().expect("it has just got one");
         let row = gtk::Box::builder().css_classes(["linked"]).build();
         row.append(&site_menu_button);
         row.append(&open);
@@ -136,7 +140,7 @@ impl Location {
         root.add_named(&display, Some("display"));
         root.add_named(&entry, Some("edit"));
         let this = Location(Rc::new(Inner {
-            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, zoom, reload, row, whole: Default::default(), progress, entry, popover, list, private,
+            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, site_popover, site_panel: SitePanel::new(), zoom, reload, row, whole: Default::default(), progress, entry, popover, list, private,
             suggestions: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
             updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
         }));
@@ -245,7 +249,9 @@ impl Location {
     }
     /// In narrow windows the address bar is at the bottom, and there is only space above it.
     pub fn set_whole(&self, whole: bool) {
-        self.whole.set(whole);
+        if self.whole.replace(whole) != whole {
+            self.site_menu_button.set_popover(Some(if whole { &self.site_panel.popover } else { &self.site_popover }));
+        }
         self.address.set_halign(if whole { gtk::Align::Start } else { gtk::Align::Fill });
         self.show_address();
         self.show_target();
@@ -282,6 +288,7 @@ impl Location {
             self.show_target();
             self.typed.replace(url);
             self.root.set_visible_child_name("edit");
+            self.root.add_css_class("editing");
         }
         self.entry.grab_focus();
         // The cursor is at the start, so that a long address shows the website and not its end.
@@ -292,6 +299,7 @@ impl Location {
         self.popover.popdown();
         if self.editing.replace(false) {
             self.root.set_visible_child_name("display");
+            self.root.remove_css_class("editing");
         }
     }
 
@@ -309,6 +317,8 @@ impl Location {
             true => "globe-tune-symbolic".to_owned(),
             false => "view-more-symbolic".to_owned(),
         };
+        // A new tab has no website, and the button only shows what is searched.
+        self.site_menu_button.set_can_target(!(self.whole.get() && url.is_empty()));
         // Setting it makes a new image each time.
         if self.site_menu_button.icon_name().as_deref() != Some(icon.as_str()) {
             self.site_menu_button.set_icon_name(&icon);
@@ -341,6 +351,11 @@ impl Location {
         self.full_url.replace(if url == "about:blank" { String::new() } else { url.clone() });
         self.show_address();
         self.zoom.set_label(&format!("{:.0}%", tab.zoom.get() * 100.0));
+
+        if self.whole.get() {
+            let (site, _) = describe(&url);
+            self.site_panel.show(tab, site.strip_prefix("Not Secure — ").unwrap_or(&site));
+        }
 
         let loading = tab.has(engine::LOADING);
         self.reload.set_icon_name(if loading { "process-stop-symbolic" } else { "view-refresh-symbolic" });

@@ -133,6 +133,8 @@ impl Window {
 
         let row = || gtk::Box::builder().spacing(6).build();
         let (start, end) = (row(), row());
+        start.add_css_class("buttons");
+        end.add_css_class("buttons");
         start.append(&button("go-previous-symbolic", "Back", "win.back"));
         start.append(&button("go-next-symbolic", "Forward", "win.forward"));
         let new_tab = button("tab-new-symbolic", "New Tab", "win.new-tab");
@@ -324,6 +326,7 @@ impl Window {
         add("mute", |w| on_view(w, |view| unsafe { ffi::gb_view_toggle_mute(view) }));
         add("view-source", |w| on_view(w, |view| unsafe { ffi::gb_view_edit(view, 9) }));
         add("bookmark", Window::bookmark);
+        add("site-settings", |w| w.add_tab(None, true).load("about:settings"));
         add("security", |w| if let Some(tab) = w.current() { dialogs::security(w, &tab) });
         add("bookmarks", |w| w.sidebar.set_show_sidebar(!w.sidebar.shows_sidebar()));
         add("history", library::show_history);
