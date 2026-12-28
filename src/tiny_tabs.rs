@@ -34,6 +34,14 @@ mod imp {
         }
 
         fn allocate(&self, tab: &gtk::Widget, width: i32, height: i32, baseline: i32) {
+            let chrome = tab.root().is_some_and(|window| window.has_css_class("chrome"));
+            // The curves of a tab are outside of its place.
+            if let Some(place) = tab.parent() {
+                let overflow = if chrome { gtk::Overflow::Visible } else { gtk::Overflow::Hidden };
+                if place.overflow() != overflow {
+                    place.set_overflow(overflow);
+                }
+            }
             if tab.has_css_class("pinned") {
                 return own_allocate(tab, width, height, baseline);
             }
@@ -58,6 +66,9 @@ mod imp {
             }
             if !icon_only {
                 own_allocate(tab, width, height, baseline);
+                if chrome {
+                    from_start(tab, width, height, baseline);
+                }
             }
             // As in a pinned tab, the sign for sound takes the place of the icon. It is no button where it fills the tab.
             let sound = indicator.filter(|indicator| indicator.is_visible());
@@ -79,6 +90,36 @@ mod imp {
                 let uneven = (child.margin_end() - child.margin_start()) / 2;
                 child.size_allocate(&gtk::Allocation::new((width - wanted) / 2 + uneven, 0, wanted, height), baseline);
             }
+        }
+    }
+
+    /// Puts the icon and the title at the start of the tab, as Chrome does. In the middle, they move while the tab gets its width.
+    fn from_start(tab: &gtk::Widget, width: i32, height: i32, baseline: i32) {
+        let rtl = tab.direction() == gtk::TextDirection::Rtl;
+        let wish = |child: &gtk::Widget| child.measure(gtk::Orientation::Horizontal, -1).1;
+        let place = |child: &gtk::Widget, x: i32, wide: i32| {
+            child.size_allocate(&gtk::Allocation::new(if rtl { width - x - wide } else { x }, 0, wide, height), baseline);
+        };
+        let (mut start, mut end, mut title) = (0, width, None);
+        for child in children(tab).filter(|child| child.is_visible()) {
+            if child.has_css_class("tab-title") {
+                title = Some(child);
+            } else if child.is::<gtk::Image>() {
+                let wide = wish(&child);
+                place(&child, start, wide);
+                start += wide;
+            } else if child.has_css_class("tab-close-button") {
+                end -= wish(&child);
+            }
+        }
+        if let Some(sound) = children(tab).find(|child| child.has_css_class("tab-indicator") && child.is_visible()) {
+            let wide = wish(&sound);
+            end -= wide;
+            place(&sound, end, wide);
+        }
+        if let Some(title) = title {
+            // Its smallest width is with the end faded out.
+            place(&title, start, (end - start).min(wish(&title)).max(title.measure(gtk::Orientation::Horizontal, -1).0));
         }
     }
 

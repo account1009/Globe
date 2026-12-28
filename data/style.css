@@ -40,16 +40,22 @@ window.chrome toolbarview > .top-bar:backdrop > windowhandle { filter: none; }
 window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
 .tab-strip { padding: 0 6px; background-color: var(--shade-color); }
 .tab-strip > menubutton, .tab-strip > windowcontrols { margin-top: 3px; margin-bottom: 3px; }
-.tab-strip button.image-button { min-width: 28px; min-height: 28px; padding: 0; }
-.tab-strip box > button { margin: 6px 4px; }
+.tab-strip > menubutton > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 9px; background-color: alpha(currentColor, .1); }
+.tab-strip box > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 99px; background-color: alpha(currentColor, .1); }
+.tab-strip > menubutton > button:hover, .tab-strip box > button:hover { background-color: alpha(currentColor, .17); }
+.tab-strip > menubutton > button:active, .tab-strip > menubutton > button:checked, .tab-strip box > button:active { background-color: alpha(currentColor, .25); }
+.tab-strip box > button { margin: 6px 4px 6px -5px; }
+.tab-strip box > button:dir(rtl) { margin: 6px -5px 6px 4px; }
 .tab-strip tabbar .box { padding: 0; }
-.tab-strip tabbar tabbox { padding: 6px 0 0 0; min-height: 34px; }
-/* What a tab has around it is part of the one that is shown. */
-.tab-strip tabbar tab { min-height: 24px; margin: 0 10px 4px 10px; padding: 3px 0; border-radius: 10px; box-shadow: none; }
+.tab-strip tabbar tabbox { padding: 6px 10px 0 10px; min-height: 34px; }
+.tab-strip tabbar .pinned tabbox:dir(ltr) { padding-right: 0; }
+.tab-strip tabbar .pinned tabbox:dir(rtl) { padding-left: 0; }
+/* The curves of the tab that is shown reach over the space next to it. */
+.tab-strip tabbar tab { min-height: 24px; margin: 0 0 4px 0; padding: 3px 4px; border-radius: 10px; box-shadow: none; }
 .tab-strip tabbar tab:selected, .tab-strip tabbar tab:selected:hover, .tab-strip tabbar tab:selected:active,
 .tab-strip tabbar tabbox.single-tab tab, .tab-strip tabbar tabbox.single-tab tab:hover, .tab-strip tabbar tabbox.single-tab tab:active {
-  margin: 0;
-  padding: 3px 10px 7px 10px;
+  margin: 0 -10px;
+  padding: 3px 14px 7px 14px;
   border-radius: 0;
   box-shadow: none;
   background-color: transparent;

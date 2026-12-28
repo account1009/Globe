@@ -6,7 +6,9 @@ use gtk::glib;
 
 /// How wide tabs are while there is room.
 const TAB: i32 = 236;
-const PINNED: i32 = 46;
+const PINNED: i32 = 40;
+/// The space at both ends, for the curves of the first and the last tab.
+const ENDS: i32 = 20;
 
 mod imp {
     use super::*;
@@ -71,7 +73,7 @@ mod imp {
     /// The width of all tabs.
     fn wanted(row: &gtk::Widget) -> i32 {
         let Some(view) = row.first_child().and_downcast::<adw::TabBar>().and_then(|bar| bar.view()) else { return 0 };
-        (view.n_pages() - view.n_pinned_pages()) * TAB + view.n_pinned_pages() * PINNED
+        (view.n_pages() - view.n_pinned_pages()) * TAB + view.n_pinned_pages() * PINNED + ENDS
     }
 }
 
