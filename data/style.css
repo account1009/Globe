@@ -46,6 +46,20 @@ window.chrome:not(.narrow) .location .linked > button.address { padding: 0 12px 
 /* With the line around it, the address is 34px high, with 6px above and below. */
 window.chrome:not(.narrow) .location .linked > button, window.chrome:not(.narrow) .location .linked > menubutton > button, window.chrome:not(.narrow) .location entry { min-height: 32px; }
 window.chrome:not(.narrow) .location { margin: 1px; }
+/* Half of the ring is outside of the entry, which cannot draw there. */
+window.chrome:not(.narrow):not(.incognito) .location:focus-within { box-shadow: 0 0 0 1px #0b57d0; background-color: #0b57d0; }
+window.chrome:not(.narrow):not(.incognito) .location entry:focus-within { background-color: white; outline: 1px solid #0b57d0; outline-offset: -1px; }
+window.chrome.dark:not(.narrow):not(.incognito) .location:focus-within { box-shadow: 0 0 0 1px #a8c7fa; background-color: #a8c7fa; }
+window.chrome.dark:not(.narrow):not(.incognito) .location entry:focus-within { background-color: #3c3c3c; outline-color: #a8c7fa; }
+window.chrome:not(.narrow) .location entry > image.left { opacity: 1; }
+window.chrome popover.tab-card label.caption { font-size: inherit; opacity: .8; }
+window.chrome:not(.incognito) popover.tab-card > contents { background-color: #fdfdfc; border-color: #e0e2ec; border-radius: 9px; }
+window.chrome.dark:not(.incognito) popover.tab-card > contents { color: #e3e3e3; background-color: #1f1f1f; border-color: #444746; }
+window.chrome popover.tab-card > contents > box { border-radius: 8px; }
+/* What is typed begins where the address does. */
+window.chrome:not(.narrow) .location entry { padding-left: 9px; padding-right: 9px; }
+window.chrome:not(.narrow) .location entry > image.left:dir(ltr) { margin-left: 0; margin-right: 12px; }
+window.chrome:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 12px; margin-right: 0; }
 window.chrome:not(.narrow) headerbar > windowhandle > box { padding-top: 6px; padding-bottom: 3px; }
 window.chrome:not(.narrow) headerbar box > button.image-button { margin-left: -2px; margin-right: -2px; }
 .incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }

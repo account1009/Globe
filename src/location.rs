@@ -185,7 +185,9 @@ impl Location {
             let clear = (!entry.text().is_empty()).then_some("edit-clear-symbolic");
             entry.set_icon_from_icon_name(gtk::EntryIconPosition::Secondary, clear);
             entry.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, clear.map(|_| "Clear"));
-            if let Some(this) = get() && this.editing.get() && !this.updating.get() {
+            let Some(this) = get() else { return };
+            this.show_target();
+            if this.editing.get() && !this.updating.get() {
                 this.was_typed();
             }
         } });
@@ -245,8 +247,19 @@ impl Location {
     pub fn set_whole(&self, whole: bool) {
         self.whole.set(whole);
         self.address.set_halign(if whole { gtk::Align::Start } else { gtk::Align::Fill });
-        self.site_menu_button.set_icon_name(if whole { "globe-tune-symbolic" } else { "view-more-symbolic" });
         self.show_address();
+        self.show_target();
+    }
+
+    /// Shows whether what is in the entry is an address, or else with what it is searched.
+    fn show_target(&self) {
+        let text = self.entry.text();
+        let icon = self.whole.get().then(|| match engine::url_from_input(&text) {
+            Some(_) if !text.trim().is_empty() => "globe-website-symbolic".to_owned(),
+            _ => store::search_engine().icon(),
+        });
+        self.entry.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, icon.as_deref());
+        self.entry.set_icon_activatable(gtk::EntryIconPosition::Primary, false);
     }
 
     /// Takes the button for reloading back, after it was somewhere else.
@@ -266,6 +279,7 @@ impl Location {
         if !self.editing.replace(true) {
             let url = self.full_url.borrow().clone();
             self.set_text(&url);
+            self.show_target();
             self.typed.replace(url);
             self.root.set_visible_child_name("edit");
         }
@@ -290,6 +304,15 @@ impl Location {
 
     fn show_address(&self) {
         let url = self.full_url.borrow().clone();
+        let icon = match self.whole.get() {
+            true if url.is_empty() => store::search_engine().icon(),
+            true => "globe-tune-symbolic".to_owned(),
+            false => "view-more-symbolic".to_owned(),
+        };
+        // Setting it makes a new image each time.
+        if self.site_menu_button.icon_name().as_deref() != Some(icon.as_str()) {
+            self.site_menu_button.set_icon_name(&icon);
+        }
         let (text, domain) = if url.is_empty() { (PLACEHOLDER.to_owned(), 0..0) } else { describe(&url) };
         // It comes from the engine with everything unusual escaped, so it cannot pass for a part of the website's name.
         let rest = url.split_once("://").and_then(|(_, rest)| Some(&rest[rest.find(['/', '?', '#'])?..])).filter(|rest| *rest != "/" && rest.is_ascii());

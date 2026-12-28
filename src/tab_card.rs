@@ -5,7 +5,9 @@ use gtk::{gdk, glib, graphene, gsk, pango, prelude::*};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 const WIDTH: i32 = 280;
-const PREVIEW_HEIGHT: f32 = 158.0;
+/// In the layout of Chrome, where it also begins a bit before the tab.
+const CHROME_WIDTH: i32 = 256;
+const CHROME_START: i32 = 12;
 /// The pointer crosses the space between two tabs in this time, and the card stays.
 const LINGER: Duration = Duration::from_millis(100);
 /// Between the tab and the card.
@@ -18,6 +20,7 @@ fn delay(width: f32) -> Duration {
 
 struct Inner {
     popover: gtk::Popover,
+    content: gtk::Box,
     title: gtk::Label,
     site: gtk::Label,
     preview: gtk::Picture,
@@ -50,7 +53,7 @@ impl TabCard {
         popover.set_offset(0, GAP);
         popover.set_parent(bar);
         bar.connect_destroy(glib::clone!(#[weak] popover, move |_| popover.unparent()));
-        let card = Self(Rc::new(Inner { popover, title, site, preview, of: Default::default(), hiding: Default::default(), waiting: Default::default(), menu_open: Default::default() }));
+        let card = Self(Rc::new(Inner { popover, content, title, site, preview, of: Default::default(), hiding: Default::default(), waiting: Default::default(), menu_open: Default::default() }));
 
         let click = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
         click.connect_pressed({ let weak = Rc::downgrade(&card.0); move |_, _, _, _| if let Some(inner) = weak.upgrade() { TabCard(inner).hide() } });
@@ -134,13 +137,17 @@ impl TabCard {
         let Some(tab) = app::tab_with_root(&page.child()) else { return };
         let inner = &self.0;
         let Some(bounds) = inner.popover.parent().and_then(|bar| widget.compute_bounds(&bar)) else { return };
+        let chrome = widget.root().is_some_and(|window| window.has_css_class("chrome"));
+        let (wide, before) = if chrome { (CHROME_WIDTH, CHROME_START) } else { (WIDTH, 0) };
+        inner.content.set_width_request(wide);
+        inner.popover.set_offset(if widget.direction() == gtk::TextDirection::Rtl { before } else { -before }, GAP);
         self.stay();
         inner.of.replace(widget.downgrade());
         inner.title.set_label(&tab.display_title());
         let site = tab_list::site(&tab.url.borrow());
         inner.site.set_visible(!site.is_empty());
         inner.site.set_label(&site);
-        let preview = if page.is_selected() { None } else { tab.page.frame().and_then(|(texture, width, height)| preview(&texture, width, height)) };
+        let preview = if page.is_selected() { None } else { tab.page.frame().and_then(|(texture, width, height)| preview(&texture, width, height, wide as f32)) };
         inner.preview.set_visible(preview.is_some());
         inner.preview.set_paintable(preview.as_ref());
         // The space below the text belongs to the picture, if there is one.
@@ -177,12 +184,12 @@ impl TabCard {
 }
 
 /// The top of the page, made smaller.
-fn preview(texture: &gdk::Texture, width: i32, height: i32) -> Option<gdk::Paintable> {
+fn preview(texture: &gdk::Texture, width: i32, height: i32, wide: f32) -> Option<gdk::Paintable> {
     if width <= 0 || height <= 0 {
         return None;
     }
-    let scale = WIDTH as f32 / width as f32;
-    let shown = graphene::Rect::new(0.0, 0.0, WIDTH as f32, (height as f32 * scale).min(PREVIEW_HEIGHT));
+    let scale = wide / width as f32;
+    let shown = graphene::Rect::new(0.0, 0.0, wide, (height as f32 * scale).min((wide * 9.0 / 16.0).ceil()));
     let snapshot = gtk::Snapshot::new();
     snapshot.push_clip(&shown);
     snapshot.append_scaled_texture(texture, gsk::ScalingFilter::Trilinear, &graphene::Rect::new(0.0, 0.0, texture.width() as f32 * scale, texture.height() as f32 * scale));

@@ -442,7 +442,10 @@ pub fn show(window: &Window) {
     let names: Vec<_> = store::SEARCH_ENGINES.iter().map(|engine| engine.name).collect();
     let current = store::SEARCH_ENGINES.iter().position(|engine| engine.name == store::search_engine().name).unwrap_or(0);
     let search = adw::ComboRow::builder().title("Search Engine").model(&gtk::StringList::new(&names)).selected(current as u32).build();
-    search.connect_selected_notify(|row| store::set("search-engine", store::SEARCH_ENGINES[row.selected() as usize].name));
+    search.connect_selected_notify(|row| {
+        store::set("search-engine", store::SEARCH_ENGINES[row.selected() as usize].name);
+        app::windows().iter().for_each(Window::lay_out);
+    });
     general.add(&search);
     new_tab_rows(&general);
     general.add(&switch("Reopen Tabs at Start", "Continue where you left off", "restore-session", true));

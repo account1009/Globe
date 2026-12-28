@@ -14,6 +14,10 @@ impl SearchEngine {
     pub fn search(&self, query: &str) -> String {
         self.url.replace("{}", &glib::Uri::escape_string(query.trim(), None, false))
     }
+    /// The name of its icon, which is its first letter.
+    pub fn icon(&self) -> String {
+        format!("globe-search-{}-symbolic", self.name.to_lowercase())
+    }
 }
 pub const SEARCH_ENGINES: &[SearchEngine] = &[
     SearchEngine { name: "DuckDuckGo", url: "https://duckduckgo.com/?q={}" },
