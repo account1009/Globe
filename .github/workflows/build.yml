@@ -7,8 +7,8 @@ on:
         description: Another version of Ladybird to build with
         type: string
         default: ""
-      commit:
-        description: The commit of that version in Ladybird's flatpak repository
+      commits:
+        description: The commits of that version in Ladybird's flatpak repository, for x86_64 and aarch64
         type: string
         default: ""
 
@@ -17,7 +17,14 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -26,8 +33,8 @@ jobs:
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
-          COMMIT: ${{ inputs.commit }}
-        run: scripts/update-engine.sh "$VERSION" "$COMMIT"
+          COMMITS: ${{ inputs.commits }}
+        run: scripts/update-engine.sh "$VERSION" $COMMITS
 
       - name: Install tools
         run: |
@@ -67,7 +74,7 @@ jobs:
             build/gen
             build/tools
             build/venv
-          key: engine-${{ hashFiles('scripts/setup-engine.sh', 'scripts/gen-*', 'scripts/make-relocatable.sh') }}
+          key: engine-${{ matrix.arch }}-${{ hashFiles('scripts/setup-engine.sh', 'scripts/gen-*', 'scripts/make-relocatable.sh') }}
 
       - name: Set up the engine
         if: steps.engine.outputs.cache-hit != 'true'
@@ -83,31 +90,31 @@ jobs:
         run: packaging/appimage/build.sh
 
       - name: Load a page in the AppImage
-        run: tests/smoke.sh build/smoke build/Globe-x86_64.AppImage --appimage-extract-and-run
+        run: tests/smoke.sh build/smoke build/Globe-${{ matrix.arch }}.AppImage --appimage-extract-and-run
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: smoke-test
+          name: smoke-test-${{ matrix.arch }}
           path: |
             build/smoke/*.log
             build/smoke/screen.png
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Globe-flatpak
-          path: build/Globe-x86_64.flatpak
+          name: Globe-flatpak-${{ matrix.arch }}
+          path: build/Globe-${{ matrix.arch }}.flatpak
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Globe-AppImage
-          path: build/Globe-x86_64.AppImage
+          name: Globe-AppImage-${{ matrix.arch }}
+          path: build/Globe-${{ matrix.arch }}.AppImage
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Globe-tarball
+          name: Globe-tarball-${{ matrix.arch }}
           path: build/globe-*.tar.xz
           if-no-files-found: error
           compression-level: 0

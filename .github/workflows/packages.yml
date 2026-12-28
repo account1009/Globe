@@ -43,13 +43,13 @@ jobs:
           for part in release.find("description"):
               lines = ["- " + " ".join(item.itertext()) for item in part] if part.tag == "ul" else [" ".join(part.itertext())]
               print("\n".join(" ".join(line.split()) for line in lines) + "\n")
-          print("**Downloads**, all for 64-bit Intel and AMD processors:\n")
+          print("**Downloads**, `x86_64` for 64-bit Intel and AMD processors, and `aarch64` for 64-bit ARM:\n")
           print("- `.AppImage`: allow it to run (`chmod +x`) and open it. Needs glibc 2.39 or newer.")
           print("- `.flatpak`: `flatpak install --user ./Globe-*.flatpak`")
           print("- `.tar.xz`: the files of the flatpak, for those who package Globe elsewhere.")
           EOF
           cd packages
-          for kind in AppImage flatpak; do mv "Globe-x86_64.$kind" "Globe-$version-x86_64.$kind"; done
+          for file in Globe-*; do mv "$file" "Globe-$version-${file#Globe-}"; done
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" * --verify-tag --title "Globe $version" --notes-file ../notes.md
 

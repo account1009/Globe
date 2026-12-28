@@ -5,7 +5,14 @@
 set -e
 cd "$(dirname "$(realpath "$0")")/.."
 version=2026.52.0
-commit=a6b894a33252a76175445f0439637c23467964a84b69cacfae81ca55aba50c1c  # of this version in Ladybird's flatpak repository
+# Of this version in Ladybird's flatpak repository.
+commit_x86_64=a6b894a33252a76175445f0439637c23467964a84b69cacfae81ca55aba50c1c
+commit_aarch64=42c13ab7484d2555a886df0b6cf2d3feae4ef43c186cd47fa7bea267da24ac43
+case $(uname -m) in
+  x86_64) commit=$commit_x86_64;;
+  aarch64) commit=$commit_aarch64;;
+  *) echo "Ladybird has no engine for $(uname -m)." >&2; exit 1;;
+esac
 # What an earlier run made for another release.
 [ "$(cat engine/VERSION 2>/dev/null)" = $version ] || rm -rf engine third_party/ladybird build/gen
 # The bridge depends on the exact layout of this release's classes, so no other version will do.

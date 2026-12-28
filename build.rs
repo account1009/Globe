@@ -22,9 +22,14 @@ fn main() {
     // These have to match how the engine was built, as they change the layout of its classes.
     let mut flags: Vec<String> = "-std=c++23 -O2 -fno-exceptions -fno-omit-frame-pointer -ffp-contract=off \
         -fstrict-flex-arrays=2 -fstack-protector-strong -fsigned-char -ftrivial-auto-var-init=zero \
-        -fvisibility-inlines-hidden -march=x86-64-v2 -fconstexpr-steps=16777216 -fPIC -w -D_FILE_OFFSET_BITS=64 \
+        -fvisibility-inlines-hidden -fconstexpr-steps=16777216 -fPIC -w -D_FILE_OFFSET_BITS=64 \
         -DLADYBIRD_HAS_UPDATE_CHECK -DUSE_VULKAN=1 -DUSE_VULKAN_DMABUF_IMAGES=1"
         .split_whitespace().map(String::from).collect();
+    flags.extend(match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "x86_64" => vec!["-march=x86-64-v2"],
+        "aarch64" => vec!["-march=armv8-a", "-moutline-atomics"],
+        other => panic!("Ladybird has no engine for {other}"),
+    }.into_iter().map(String::from));
     for base in [&ladybird, &generated] {
         for sub in ["", "Libraries", "Services"] {
             flags.push(format!("-I{}", base.join(sub).display()));

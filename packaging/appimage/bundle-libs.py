@@ -4,8 +4,8 @@
 usage: bundle-libs.py <staged folder> <folder of the runtime's libraries> <patchelf>
 
 The runtime and the engine are built with a new glibc, but use little of what is new in it:
-- Mathematical functions that got another version in 2.43 and 2.44, since they no longer set errno. The version of 2.2.5
-  is in every glibc, so the libraries are changed to ask for that.
+- Mathematical functions that got another version in 2.43 and 2.44, since they no longer set errno. The oldest version,
+  2.2.5 or 2.17 on ARM, is in every glibc, so the libraries are changed to ask for that.
 - free_sized and free_aligned_sized. Asked for in the same old version, which glibc does not have them in, they are taken
   from libglobe-compat.so.
 Anything else that is newer than OLDEST ends this with an error.
@@ -17,8 +17,8 @@ OLDEST = (2, 39)
 COMPAT = "libglobe-compat.so"
 IN_COMPAT = {"free_sized", "free_aligned_sized"}
 OLD_MATH = set("acosf acoshf asinf atan2f atanhf cosh coshf log10f remainder sinh sinhf sqrtf".split())
-GLIBC = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "ld-linux-x86-64.so.2", "libresolv.so.2", "libutil.so.1",
-         "libmvec.so.1"}
+GLIBC = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1",
+         "libresolv.so.2", "libutil.so.1", "libmvec.so.1"}
 # These have to fit the graphics drivers, which are the system's.
 FROM_SYSTEM = {"libGL.so.1", "libEGL.so.1", "libGLX.so.0", "libGLdispatch.so.0", "libdrm.so.2", "libstdc++.so.6", "libgcc_s.so.1",
                "libX11.so.6", "libX11-xcb.so.1", "libxcb.so.1"}
@@ -60,7 +60,7 @@ def lower_versions(path):
     table = next(s for s in sections if s[1] == 0x6FFFFFFE)  # SHT_GNU_verneed
     strings = sections[table[6]]
     text = lambda at: bytes(data[strings[4] + at:data.index(0, strings[4] + at)]).decode()
-    old = b"GLIBC_2.2.5"
+    old = b"GLIBC_2.17" if struct.unpack_from("<H", data, 18)[0] == 183 else b"GLIBC_2.2.5"  # EM_AARCH64
     old_at = data.index(b"\0" + old + b"\0", strings[4], strings[4] + strings[5]) + 1 - strings[4]
     old_hash = 0
     for byte in old:

@@ -21,7 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       version: ${{ steps.newest.outputs.version }}
-      commit: ${{ steps.newest.outputs.commit }}
+      commits: ${{ steps.newest.outputs.commits }}
     steps:
       - uses: actions/checkout@v7
       - name: Look for a new release
@@ -33,14 +33,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends flatpak
           newest=$(scripts/update-engine.sh --check)
           [ -n "$newest" ] || exit 0
-          version=${newest% *}
+          version=${newest%% *}
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             tried=$( (gh pr list --state all --limit 200 --json title --jq '.[].title'
               gh issue list --state all --limit 200 --json title --jq '.[].title') | grep -cF "Ladybird $version" || true)
             [ "$tried" = 0 ] || { echo "Ladybird $version was tried already."; exit 0; }
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "commit=${newest#* }" >> "$GITHUB_OUTPUT"
+          echo "commits=${newest#* }" >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -48,7 +48,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.check.outputs.version }}
-      commit: ${{ needs.check.outputs.commit }}
+      commits: ${{ needs.check.outputs.commits }}
 
   report:
     needs: [check, build]
@@ -61,7 +61,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.version }}
-      COMMIT: ${{ needs.check.outputs.commit }}
+      COMMITS: ${{ needs.check.outputs.commits }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
@@ -69,7 +69,7 @@ jobs:
         if: needs.build.result == 'success'
         run: |
           branch=ladybird-$VERSION
-          scripts/update-engine.sh "$VERSION" "$COMMIT"
+          scripts/update-engine.sh "$VERSION" $COMMITS
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"

@@ -21,7 +21,7 @@ if [ -n "$1" ]; then
   [ -f "$1" ] || die "There is no file $1"
   flatpak install --user --noninteractive --or-update --bundle "$1"
 else
-  [ "$(uname -m)" = x86_64 ] || die "Globe only works on 64-bit Intel and AMD processors."
+  case $(uname -m) in x86_64|aarch64) ;; *) die "Globe only works on 64-bit Intel, AMD and ARM processors.";; esac
   for tool in git python3 readelf; do command -v $tool >/dev/null || die "Building Globe needs $tool."; done
   cd "$root"
   for part in org.gnome.Platform//51 org.gnome.Sdk//51 \
