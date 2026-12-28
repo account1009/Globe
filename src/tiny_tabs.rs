@@ -130,7 +130,9 @@ mod imp {
         }
         if let Some(title) = title {
             // Its smallest width is with the end faded out.
-            place(&title, start, (end - start).min(wish(&title)).max(title.measure(gtk::Orientation::Horizontal, -1).0));
+            let wide = (end - start).min(wish(&title)).max(title.measure(gtk::Orientation::Horizontal, -1).0);
+            // A bit lower than the middle, so that the letters and the icon seem to stand on the same line.
+            title.size_allocate(&gtk::Allocation::new(if rtl { width - start - wide } else { start }, 1, wide, height), baseline);
         }
     }
 
