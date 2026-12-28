@@ -76,6 +76,18 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.2" date="2026-12-28">
+      <description>
+        <ul>
+          <li>The engine is Ladybird 2026.52.1, which crashes a lot less on everyday websites and makes browsing safer</li>
+          <li>Ctrl+Shift+T also reopens a tab while you edit the address, instead of moving the text to the right</li>
+          <li>A long address shows its start when you edit it, not its end</li>
+          <li>Websites that have another icon for the dark style, such as GitHub, change it with the theme, also in hidden tabs</li>
+          <li>Globe fits on the screen of a phone that is held upright</li>
+          <li>On a touchscreen, a tap on a page that still glides only stops it, and a pinch does not click. Preferences can turn the gliding off</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-28">
       <description>
         <ul>
