@@ -36,16 +36,32 @@ window.incognito { --tab-color: var(--incognito); }
 window.incognito:backdrop { --tab-color: var(--incognito-inactive); }
 /* The colors of Chrome in the dark. An incognito window has its own, to tell it apart. */
 window.browser { --strip-color: var(--shade-color); }
-window.chrome.dark:not(.incognito) { --tab-color: #3c3c3c; --strip-color: #1f2020; }
-window.chrome.dark:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: #3c3c3c; }
+window.chrome:not(.narrow) .location .site-menu > button image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
+window.chrome:not(.incognito) { --tab-color: #ffffff; --strip-color: #d3e3fd; --line-color: #a8c7fa; --title-color: #474747; --shown-title-color: #1f1f1f; }
+window.chrome:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: #ffffff; box-shadow: 0 1px #e1e3e1; }
+window.chrome:not(.incognito) .tab-strip > menubutton > button { color: #041e49; background-color: #ecf3fe; }
+window.chrome:not(.incognito) .tab-strip > menubutton > button:hover { background-color: #ffffff; }
+window.chrome:not(.incognito):not(.narrow) .location { background-color: #edf2fa; box-shadow: 0 0 0 1px #a5a9af; }
+window.chrome:not(.incognito):not(.narrow) .location .linked > button, window.chrome:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome:not(.incognito):not(.narrow) .location entry { background-color: #edf2fa; }
+window.chrome:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #e1e7f1; }
+window.chrome:not(.incognito):not(.narrow) .location .site-menu > button image { background-color: #ffffff; }
+window.chrome:not(.incognito) .tab-strip tabbar tab { color: var(--title-color); }
+window.chrome:not(.incognito) .tab-strip tabbar tab:selected { color: var(--shown-title-color); }
+window.chrome:not(.incognito) .tab-strip tabbar tabbox > separator, window.chrome:not(.incognito) .tab-strip box > separator { background-color: var(--line-color); }
+window.chrome.dark:not(.incognito) { --tab-color: #3c3c3c; --strip-color: #1f2020; --line-color: #3c3c3c; --title-color: #c7c7c7; --shown-title-color: #e3e3e3; }
+window.chrome.dark:not(.incognito) .tab-strip > menubutton > button { color: inherit; background-color: #3c3c3c; }
+window.chrome.dark:not(.incognito) .tab-strip > menubutton > button:hover { background-color: #4a4a4a; }
+window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button image { background-color: #3c3c3c; }
+window.chrome.dark:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: #3c3c3c; box-shadow: 0 1px #444746; }
 window.chrome.dark:not(.incognito):not(.narrow) .location { background-color: #282828; box-shadow: 0 0 0 1px #1c1c1c; }
 window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button, window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome.dark:not(.incognito):not(.narrow) .location entry { background-color: #282828; }
 window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #333333; }
-window.chrome:not(.narrow) .location .site-menu > button image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome:not(.narrow) .location .linked > button.address { padding: 0 12px 0 3px; font-weight: normal; }
 /* With the line around it, the address is 34px high, with 6px above and below. */
 window.chrome:not(.narrow) .location .linked > button, window.chrome:not(.narrow) .location .linked > menubutton > button, window.chrome:not(.narrow) .location entry { min-height: 32px; }
 window.chrome:not(.narrow) .location { margin: 1px; }
+window.chrome:not(.narrow) .location:dir(ltr) { margin-left: 5px; }
+window.chrome:not(.narrow) .location:dir(rtl) { margin-right: 5px; }
 /* Half of the ring is outside of the entry, which cannot draw there. */
 window.chrome:not(.narrow):not(.incognito) .location.editing { box-shadow: 0 0 0 1px #0b57d0; background-color: #0b57d0; }
 window.chrome:not(.narrow):not(.incognito) .location entry:focus-within { background-color: white; outline: 1px solid #0b57d0; outline-offset: -1px; }
@@ -73,7 +89,7 @@ window.chrome.dark:not(.incognito) popover.site-panel > contents { color: #e3e3e
 window.chrome:not(.narrow) .location entry { padding-left: 9px; padding-right: 9px; }
 window.chrome:not(.narrow) .location entry > image.left:dir(ltr) { margin-left: 0; margin-right: 12px; }
 window.chrome:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 12px; margin-right: 0; }
-window.chrome:not(.narrow) headerbar > windowhandle > box { padding-top: 6px; padding-bottom: 3px; }
+window.chrome:not(.narrow) headerbar > windowhandle > box { padding: 6px 8px 3px 8px; }
 window.chrome:not(.narrow) headerbar box.buttons > button.image-button { margin-left: -2px; margin-right: -2px; }
 .incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome.incognito .top-bar.raised { background-image: none; }
@@ -88,7 +104,7 @@ window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
 .tab-strip box > button { min-width: 28px; min-height: 28px; padding: 0; margin: 6px 4px 6px -5px; border-radius: 99px; }
 .tab-strip box > button:dir(rtl) { margin: 6px -5px 6px 4px; }
 .tab-strip box > button image { -gtk-icon-size: 12px; }
-.tab-strip box > separator { margin: 12px 0; }
+.tab-strip box > separator { margin: 12px 0; border-radius: 1px; }
 /* The first tab is as far from the button before it as from the next one, and its curve reaches over that. */
 .tab-strip tabbar { margin-left: -9px; }
 .tab-strip tabbar:dir(rtl) { margin-left: 0; margin-right: -9px; }
@@ -120,7 +136,7 @@ window.chrome.dark:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { 
   background-size: 10px 10px, 10px 10px, 12px 12px, 12px 12px, calc(100% - 44px) 100%, 12px calc(100% - 12px), 12px calc(100% - 12px);
   background-position: 0 100%, 100% 100%, 10px 0, calc(100% - 10px) 0, 22px 0, 10px 100%, calc(100% - 10px) 100%;
 }
-.tab-strip tabbar tabbox > separator { margin-top: 7px; margin-bottom: 11px; }
+.tab-strip tabbar tabbox > separator { min-width: 2px; margin-top: 6px; margin-bottom: 12px; border-radius: 1px; }
 window.chrome:not(.narrow) .location .linked > *:first-child, window.chrome:not(.narrow) .location .linked > menubutton:first-child > button { border-top-left-radius: 17px; border-bottom-left-radius: 17px; }
 window.chrome:not(.narrow) .location .linked > button.address { border-top-right-radius: 17px; border-bottom-right-radius: 17px; }
 window.chrome:not(.narrow) .location, window.chrome:not(.narrow) .location entry { border-radius: 17px; }

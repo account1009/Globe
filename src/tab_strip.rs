@@ -47,7 +47,7 @@ mod imp {
             bar.size_allocate(&place(0, bar_width), -1);
             button.size_allocate(&place(bar_width, button_width), -1);
             if let Some(line) = line {
-                line.size_allocate(&place(bar_width - ENDS / 2 + 2, 1), -1);
+                line.size_allocate(&place(bar_width - ENDS / 2 + 2, 2), -1);
             }
         }
     }
