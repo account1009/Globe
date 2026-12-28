@@ -270,6 +270,33 @@ pub fn trim_memory_soon() {
     }
 }
 
+/// Lets hidden pages notice another theme, a few at a time. The engine only tells pages that are shown, and some change
+/// their icon then, such as those of GitHub.
+pub fn wake_hidden_pages() {
+    thread_local!(static WAITING: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) });
+    fn wake_some() {
+        let some = WAITING.with_borrow_mut(|waiting| waiting.split_off(waiting.len().saturating_sub(4)));
+        if some.is_empty() {
+            return;
+        }
+        let set_awake = |views: &[u64], awake: bool| TABS.with_borrow(|tabs| {
+            // One that is closed, unloaded or shown by now is left alone.
+            for tab in tabs.iter().filter(|tab| views.contains(&tab.view()) && !tab.page.is_mapped()) {
+                unsafe { ffi::gb_view_set_awake(tab.view(), awake) };
+            }
+        });
+        set_awake(&some, true);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            set_awake(&some, false);
+            wake_some();
+        });
+    }
+    let hidden = TABS.with_borrow(|tabs| tabs.iter().filter(|tab| tab.view() != 0 && !tab.page.is_mapped()).map(Tab::view).collect());
+    if WAITING.replace(hidden).is_empty() {
+        wake_some();
+    }
+}
+
 pub fn register(tab: &Tab) {
     TABS.with_borrow_mut(|tabs| tabs.push(tab.clone()));
 }

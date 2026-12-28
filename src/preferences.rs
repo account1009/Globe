@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The preferences. Those that concern pages are passed on to the engine.
-use crate::{engine, ffi, relay, store, window::Window};
+use crate::{app, engine, ffi, relay, store, window::Window};
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::{Value, json};
@@ -132,8 +132,12 @@ pub fn apply_theme() {
     let accent = style.accent_color().to_rgba();
     let accent = [accent.red(), accent.green(), accent.blue()].iter().fold(0, |all, part| all << 8 | (part * 255.0).round() as u32);
     let theme = (dark, websites, accent);
-    if APPLIED.replace(Some(theme)) != Some(theme) {
+    let before = APPLIED.replace(Some(theme));
+    if before != Some(theme) {
         unsafe { ffi::gb_set_theme(dark, websites, accent) };
+        if before.is_some_and(|before| before.1 != websites) {
+            app::wake_hidden_pages();
+        }
     }
 }
 

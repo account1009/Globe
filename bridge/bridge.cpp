@@ -1024,6 +1024,11 @@ void gb_view_set_visible(uint64_t id, bool visible)
     s_hub->async_view_set_system_visibility_state(id, visible ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
     s_hub->async_view_set_current_tab_of_window(id, visible);
 }
+void gb_view_set_awake(uint64_t id, bool awake)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_system_visibility_state(id, awake ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
+}
 void gb_view_set_focus(uint64_t id, bool focused)
 {
     HUB_OR_RETURN();

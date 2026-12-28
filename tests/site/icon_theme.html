@@ -1,0 +1,9 @@
+<!doctype html><meta charset=utf-8><title>Icon</title>
+<link rel=icon type="image/svg+xml">
+<body><p>The icon is green in the light theme, and red in the dark one.</p>
+<script>
+const dark = matchMedia('(prefers-color-scheme: dark)'), icon = document.querySelector('link');
+const update = () => icon.href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="${dark.matches ? 'red' : 'lime'}"/></svg>`);
+dark.addEventListener('change', () => { update(); fetch('/beacon?icon-dark=' + dark.matches); });
+update();
+</script>

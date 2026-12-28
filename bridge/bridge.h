@@ -133,6 +133,8 @@ void gb_view_go(uint64_t view, int32_t delta);
 void gb_view_set_viewport(uint64_t view, int32_t width, int32_t height, double scale);
 void gb_view_set_frame_rate(uint64_t view, double frames_per_second);
 void gb_view_set_visible(uint64_t view, bool visible);
+/* Only the page believes that it is shown. */
+void gb_view_set_awake(uint64_t view, bool awake);
 void gb_view_set_focus(uint64_t view, bool focused);
 void gb_view_set_fullscreen(uint64_t view, bool fullscreen);
 void gb_view_exit_fullscreen(uint64_t view);
