@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><title>Cookie</title>
+<script>
+// Tells whether this browser has been here before, by a cookie and by its storage, and leaves both.
+fetch(`/log?been here: ${document.cookie.includes('seen=1')} ${localStorage.seen === '1'}`);
+document.cookie = 'seen=1; max-age=86400'; localStorage.seen = '1';
+</script>

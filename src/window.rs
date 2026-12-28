@@ -355,6 +355,8 @@ impl Window {
         let emptied = self.weakly(|window, ()| if window.tabs.n_pages() == 0 && !window.tabs.is_transferring_page() {
             app::windows_will_close(&[]);
             window.window.destroy();
+            // GTK would only tell that the window is gone after the last reference to it, which the app has.
+            app::window_closed(window);
         });
         self.tabs.connect_n_pages_notify(move |view| if view.n_pages() == 0 {
             emptied(());
@@ -431,8 +433,6 @@ impl Window {
             window.close_all_tabs();
             glib::Propagation::Stop
         });
-        let destroyed = self.weakly(|window, ()| app::window_closed(window));
-        self.window.connect_destroy(move |_| destroyed(()));
         let fullscreen = self.weakly(|window, ()| {
             let on = window.window.is_fullscreen();
             window.header.set_show_start_title_buttons(!on && !window.narrow.get());

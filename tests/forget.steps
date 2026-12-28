@@ -1,0 +1,22 @@
+# What a page keeps in incognito is there in another incognito window, and gone after the last one was closed.
+wait 4
+key ctrl+shift+n
+wait 1.5
+text 127.0.0.1:PORT/cookie.html
+key Return
+wait 1.5
+key ctrl+shift+n
+wait 1.5
+text 127.0.0.1:PORT/cookie.html
+key Return
+wait 1.5
+key ctrl+w
+wait 1.5
+key ctrl+w
+wait 2
+key ctrl+shift+n
+wait 1.5
+text 127.0.0.1:PORT/cookie.html
+key Return
+wait 1.5
+shot last
