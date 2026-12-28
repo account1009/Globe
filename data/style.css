@@ -41,9 +41,13 @@ window.chrome.dark:not(.incognito) toolbarview.browser > .top-bar.raised { backg
 window.chrome.dark:not(.incognito):not(.narrow) .location { background-color: #282828; box-shadow: 0 0 0 1px #1c1c1c; }
 window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button, window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome.dark:not(.incognito):not(.narrow) .location entry { background-color: #282828; }
 window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #333333; }
-window.chrome:not(.narrow) .location .site-menu image { margin: 5px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
+window.chrome:not(.narrow) .location .site-menu image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome:not(.narrow) .location .linked > button.address { padding: 0 12px 0 3px; font-weight: normal; }
+/* With the line around it, the address is 34px high, with 6px above and below. */
+window.chrome:not(.narrow) .location .linked > button, window.chrome:not(.narrow) .location .linked > menubutton > button, window.chrome:not(.narrow) .location entry { min-height: 32px; }
+window.chrome:not(.narrow) .location { margin: 1px; }
 window.chrome:not(.narrow) headerbar > windowhandle > box { padding-top: 6px; padding-bottom: 3px; }
+window.chrome:not(.narrow) headerbar box > button.image-button { margin-left: -2px; margin-right: -2px; }
 .incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome.incognito .top-bar.raised { background-image: none; }
 window.chrome toolbarview > .top-bar:backdrop > windowhandle { filter: none; }
@@ -56,6 +60,7 @@ window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
 .tab-strip > menubutton > button:active, .tab-strip > menubutton > button:checked { background-color: alpha(currentColor, .25); }
 .tab-strip box > button { min-width: 28px; min-height: 28px; padding: 0; margin: 6px 4px 6px -5px; border-radius: 99px; }
 .tab-strip box > button:dir(rtl) { margin: 6px -5px 6px 4px; }
+.tab-strip box > button image { -gtk-icon-size: 12px; }
 .tab-strip box > separator { margin: 12px 0; }
 /* The first tab is as far from the button before it as from the next one, and its curve reaches over that. */
 .tab-strip tabbar { margin-left: -9px; }
@@ -66,11 +71,14 @@ window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
 .tab-strip tabbar .pinned tabbox:dir(ltr) { padding-right: 0; }
 .tab-strip tabbar .pinned tabbox:dir(rtl) { padding-left: 0; }
 /* The curves of the tab that is shown reach over the space next to it. */
-.tab-strip tabbar tab { min-height: 24px; margin: 0 0 4px 0; padding: 3px 4px; border-radius: 10px; box-shadow: none; }
+.tab-strip tabbar tab { min-height: 24px; margin: 0 0 6px 0; padding: 2px 4px; border-radius: 10px; box-shadow: none; }
+/* Blue is what Chrome has here, but not in an incognito window. */
+window.chrome:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { background-color: #a8c7fa; }
+window.chrome.dark:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { background-color: #004a77; }
 .tab-strip tabbar tab:selected, .tab-strip tabbar tab:selected:hover, .tab-strip tabbar tab:selected:active,
 .tab-strip tabbar tabbox.single-tab tab, .tab-strip tabbar tabbox.single-tab tab:hover, .tab-strip tabbar tabbox.single-tab tab:active {
   margin: 0 -10px;
-  padding: 3px 14px 7px 14px;
+  padding: 2px 14px 8px 14px;
   border-radius: 0;
   box-shadow: none;
   background-color: transparent;
