@@ -136,7 +136,7 @@ impl Window {
 
         let find_entry = gtk::SearchEntry::builder().placeholder_text("Find in page").width_chars(8).max_width_chars(32).hexpand(true).build();
         shortcuts::keep_from(&find_entry);
-        let find_count = gtk::Label::builder().css_classes(["dim-label", "numeric"]).width_chars(9).build();
+        let find_count = gtk::Label::builder().css_classes(["dim-label", "numeric"]).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(9).build();
         let find_case = gtk::ToggleButton::builder().label("Aa").tooltip_text("Match Case").build();
         let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         find_box.append(&find_entry);
@@ -166,7 +166,7 @@ impl Window {
 
         let window = adw::ApplicationWindow::builder().application(application).title("Globe").content(&sidebar)
             .default_width(store::number("window-width", 1100) as i32).default_height(store::number("window-height", 760) as i32)
-            .width_request(360).height_request(294).build();
+            .width_request(320).height_request(294).build();
         window.add_css_class("browser");
         if private {
             window.add_css_class("incognito");
@@ -184,6 +184,10 @@ impl Window {
         }
         let narrow = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 600px").unwrap());
         narrow.add_setter(&bar, "visible", Some(&false.to_value()));
+        // The find bar takes its width also while it is hidden, and phones are only 360 wide, or less.
+        narrow.add_setter(&find_entry, "width-chars", Some(&4.to_value()));
+        narrow.add_setter(&find_count, "width-chars", Some(&(-1).to_value()));
+        narrow.add_setter(&find_box, "spacing", Some(&3.to_value()));
 
         let this = Window(Rc::new(Inner {
             window, toasts, private, closing: Cell::new(false), tab_list, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,

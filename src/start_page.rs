@@ -11,7 +11,7 @@ pub fn new(private: bool) -> gtk::Widget {
             .build().upcast();
     }
     let sites = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true).halign(gtk::Align::Center)
-        .min_children_per_line(2).max_children_per_line(4).column_spacing(12).row_spacing(12).build();
+        .min_children_per_line(1).max_children_per_line(4).column_spacing(12).row_spacing(12).build();
     let heading = gtk::Label::builder().label("Most Visited").halign(gtk::Align::Start).css_classes(["title-2"]).build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(48);

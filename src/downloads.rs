@@ -72,7 +72,7 @@ pub fn button() -> gtk::MenuButton {
             open(&path, row, false);
         }
     });
-    let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(420).width_request(340).child(&list).build();
+    let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(420).width_request(300).child(&list).build();
     let all = gtk::Button::builder().label("Show All Downloads").css_classes(["flat"]).build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.append(&scroller);
