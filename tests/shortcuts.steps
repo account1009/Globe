@@ -1,0 +1,56 @@
+# Other keys for a new tab, taken from closing one, then a second pair, and the usual ones back.
+wait 4
+key ctrl+comma
+wait 1.5
+click 590 388
+wait 1.5
+shot page
+click 500 168
+wait 1
+key r
+wait 0.5
+shot asked
+key ctrl+w
+wait 0.5
+shot taken
+key Return
+wait 1
+click 500 168
+wait 1
+key alt+super+n
+wait 0.5
+shot second
+# The second button from the top, which adds them to the first ones.
+click 600 445
+wait 1
+shot both
+sh grep -v '^#' "$OUT/data/shortcuts.conf"
+key Escape
+wait 0.7
+key Escape
+wait 1
+# Both open a tab now, and Ctrl+T does nothing.
+key ctrl+w
+wait 1.5
+key alt+super+n
+wait 1.5
+key ctrl+t
+wait 1.5
+shot tabs
+key ctrl+q
+wait 2
+# The file works as well, in a text field too.
+sh printf 'new-tab = <Control>a\nnext-tab = <Alt><Super>l\nprevious-tab = <Alt><Super>h\nbad line\n' > "$OUT/data/shortcuts.conf"
+start
+wait 5
+key ctrl+l
+wait 0.5
+key ctrl+a
+wait 1.5
+shot file
+key alt+super+l
+wait 1
+shot next
+key alt+super+h
+wait 1
+shot previous

@@ -86,7 +86,7 @@ impl Tab {
         let weak = Rc::downgrade(&tab.0);
         tab.page.connect_shortcut(move |key, state| {
             let Some(tab) = weak.upgrade() else { return };
-            if let Some(action) = crate::shortcuts::action(unsafe { glib::translate::from_glib(key) }, state) {
+            if let Some(action) = crate::shortcuts::action_for(unsafe { glib::translate::from_glib(key) }, state) {
                 let _ = tab.page.activate_action(action, None);
             }
         });

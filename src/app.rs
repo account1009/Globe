@@ -79,6 +79,7 @@ pub fn run() -> glib::ExitCode {
     app.connect_startup(|app| {
         gtk::Window::set_default_icon_name(APP_ID);
         store::open();
+        shortcuts::load();
         add_style();
         add_actions(app);
         start_engine();

@@ -16,7 +16,7 @@ scroll 5
 scroll 5
 wait 1
 shot preference
-click 828 432
+click 828 643
 wait 0.5
 key Escape
 wait 1

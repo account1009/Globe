@@ -11,6 +11,7 @@ mod location;
 mod page_view;
 mod preferences;
 mod relay;
+mod shortcut_editor;
 mod shortcuts;
 mod start_page;
 mod store;

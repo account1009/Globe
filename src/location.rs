@@ -303,6 +303,11 @@ impl Location {
         self.fill_site_menu(store::is_bookmarked(&url), tab.has(engine::MUTED), tab.has(engine::PLAYS_AUDIO));
     }
 
+    /// Has the menu made again, for other shortcuts.
+    pub fn forget_site_menu(&self) {
+        self.site_menu_for.take();
+    }
+
     /// GTK makes new buttons for a menu whenever it changes, so it is left alone if the page needs the same one.
     fn fill_site_menu(&self, marked: bool, muted: bool, plays: bool) {
         if self.site_menu_for.replace(Some((marked, muted, plays))) == Some((marked, muted, plays)) {

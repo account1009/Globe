@@ -20,7 +20,10 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
 - **A list of all tabs** with a search, and the tabs you closed last (Ctrl+Shift+A). There is also an overview with
   pictures of the pages
 - **Dark websites**: in the dark style, Globe also darkens websites that only have a light one. Preferences can turn it off
-- A start page with the websites that you visit most
+- A start page with the websites that you visit most, or any website that you choose for new tabs
+- **Shortcuts that you can change**, in the preferences or in a text file that you can copy to another computer
+- A blocker for ads and trackers, which you can turn on in the preferences. It does not stop the ads in YouTube videos
+- Mobile websites on phones
 - Incognito windows, bookmarks in a sidebar, history, and session restore
 - Downloads, with a list of the finished ones that stays after a restart
 - DNS over HTTPS from the first start, with a choice of providers

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The preferences. Those that concern pages are passed on to the engine.
-use crate::{app, engine, ffi, relay, store, window::Window};
+use crate::{app, engine, ffi, relay, shortcut_editor, store, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{Value, json};
@@ -438,6 +438,10 @@ pub fn show(window: &Window) {
     general.add(&switch("Reopen Tabs at Start", "Continue where you left off", "restore-session", true));
     general.add(&switch("Ask Where to Save Downloads", "Otherwise they go to the Downloads folder", "ask-download", false));
 
+    let keys = adw::ActionRow::builder().title("Keyboard Shortcuts").activatable(true).build();
+    keys.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    general.add(&keys);
+
     let pages = adw::PreferencesGroup::builder().title("Web Pages").build();
     let labels: Vec<_> = ZOOMS.iter().map(|zoom| format!("{zoom}%")).collect();
     let labels: Vec<_> = labels.iter().map(String::as_str).collect();
@@ -477,6 +481,7 @@ pub fn show(window: &Window) {
     page.add(&pages);
     page.add(&engine_group);
     dialog.add(&page);
+    keys.connect_activated(glib::clone!(#[weak] dialog, move |_| dialog.push_subpage(&shortcut_editor::page())));
     more.connect_activated(glib::clone!(#[weak] dialog, #[strong] window, move |_| {
         dialog.close();
         window.add_tab(None, true).load("about:settings");

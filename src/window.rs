@@ -70,11 +70,7 @@ fn button(icon: &str, tooltip: &str, action: &str) -> gtk::Button {
 fn menu(sections: &[&[(&str, &str)]]) -> gio::Menu {
     let menu = gio::Menu::new();
     for entries in sections {
-        let section = gio::Menu::new();
-        for (label, action) in *entries {
-            section.append_item(&shortcuts::menu_item(label, action));
-        }
-        menu.append_section(None, &section);
+        menu.append_section(None, &shortcuts::menu_section(entries));
     }
     menu
 }
@@ -96,6 +92,8 @@ impl Window {
 
     pub fn new(application: &adw::Application, private: bool) -> Self {
         let tabs = adw::TabView::new();
+        // These are among Globe's own shortcuts, which the user can change.
+        tabs.remove_shortcuts(adw::TabViewShortcuts::CONTROL_TAB | adw::TabViewShortcuts::CONTROL_SHIFT_TAB | adw::TabViewShortcuts::CONTROL_PAGE_UP | adw::TabViewShortcuts::CONTROL_PAGE_DOWN);
         let bar = adw::TabBar::builder().view(&tabs).build();
         tiny_tabs::allow(&bar);
         let location = Location::new(private);
@@ -613,6 +611,12 @@ impl Window {
             self.focus_location();
         }
         tab
+    }
+    pub fn shortcuts_changed(&self) {
+        self.location.forget_site_menu();
+        if let Some(tab) = self.current() {
+            self.location.show_page(&tab);
+        }
     }
     pub fn select(&self, index: u32) {
         if self.tabs.n_pages() > 0 {
