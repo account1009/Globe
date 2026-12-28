@@ -72,7 +72,8 @@ unsafe extern "C" {
     pub fn gb_view_stop(view: u64);
     pub fn gb_view_go(view: u64, delta: i32);
     pub fn gb_view_set_viewport(view: u64, width: i32, height: i32, scale: f64);
-    pub fn gb_view_set_frame_rate(view: u64, frames_per_second: f64);
+    pub fn gb_view_set_frame_rate(view: u64, window: u64, frames_per_second: f64);
+    pub fn gb_set_paint_time(window: u64, time: i64, interval: i64);
     pub fn gb_view_set_visible(view: u64, visible: bool);
     pub fn gb_view_set_awake(view: u64, awake: bool);
     pub fn gb_view_set_focus(view: u64, focused: bool);

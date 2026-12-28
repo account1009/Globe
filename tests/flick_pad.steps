@@ -1,0 +1,16 @@
+# Two fingers on a touchpad: the page does not glide if they rested, and quick flicks in a row go much further.
+wait 5
+move 600 400
+flick 200 0.5
+wait 1.5
+flick 200
+wait 4
+flick 200
+wait 0.1
+flick 200
+wait 0.1
+flick 200
+wait 0.1
+flick 200
+wait 7
+shot end

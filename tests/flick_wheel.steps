@@ -1,0 +1,41 @@
+# The notches of a mouse wheel go further when they come quickly, and not if the preference is off.
+wait 5
+move 600 400
+scroll 1
+wait 0.5
+scroll 1
+wait 0.5
+scroll 1
+wait 1.5
+scroll 12
+wait 1.5
+scroll -1
+wait 1.5
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+scroll 1
+wait 1.5
+key ctrl+comma
+wait 1.5
+move 600 500
+scroll 5
+scroll 5
+wait 1
+shot preference
+click 828 486
+wait 0.5
+shot off
+key Escape
+wait 1
+move 600 400
+scroll 12
+wait 1.5

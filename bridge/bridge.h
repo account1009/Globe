@@ -132,7 +132,10 @@ void gb_view_reload(uint64_t view, bool bypass_cache);
 void gb_view_stop(uint64_t view);
 void gb_view_go(uint64_t view, int32_t delta);
 void gb_view_set_viewport(uint64_t view, int32_t width, int32_t height, double scale);
-void gb_view_set_frame_rate(uint64_t view, double frames_per_second);
+/* The engine keeps a clock for each window, by which its pages paint. */
+void gb_view_set_frame_rate(uint64_t view, uint64_t window, double frames_per_second);
+/* Sets that clock: the pages of the window paint at this time, and each interval after it. Both are in microseconds. */
+void gb_set_paint_time(uint64_t window, int64_t time, int64_t interval);
 void gb_view_set_visible(uint64_t view, bool visible);
 /* Only the page believes that it is shown. */
 void gb_view_set_awake(uint64_t view, bool awake);

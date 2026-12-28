@@ -12,9 +12,7 @@ const PRECISE_ENDED: i32 = 3;
 const NOTCH: f64 = 120.0;
 /// How many milliseconds of a finger's way tell how fast it was as it left the screen.
 const FLICK_TIME: u32 = 100;
-/// The engine lets a page glide on after a flick. Its speed falls by e to the power of this each second, until it is this slow.
-const GLIDE_DECAY: f64 = 5.2;
-const GLIDE_END: f64 = 20.0;
+const PAGE_END_WAIT: Duration = Duration::from_millis(400);
 /// How long a page gets to show a new size by itself, and then between the times that Globe asks for it.
 /// Enough for a tab in the overview on a screen with many pixels.
 const PREVIEW_WIDTH: f32 = 480.0;
@@ -41,10 +39,12 @@ mod imp {
         pub pointer: Cell<(f64, f64)>,
         pub buttons: Cell<u32>,
         pub last_click: Cell<Option<(Instant, u32, f64, f64, i32)>>,
-        pub momentum: Cell<Option<gtk::TickCallbackId>>,
-        /// When the page comes to rest after a flick of a finger, if nothing stops it before.
-        pub glides_until: Cell<Option<Instant>>,
+        pub glide: RefCell<crate::glide::Glide>,
+        pub wheel: RefCell<crate::glide::Wheel>,
+        pub glide_clock: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+        pub touched: Cell<Option<Instant>>,
         pub last_frame: Cell<Option<Instant>>,
+        pub paint_clock: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
         /// Whether the page itself fills the screen, which Escape always ends.
         pub fills_screen: Cell<bool>,
         pub im: RefCell<Option<gtk::IMMulticontext>>,
@@ -126,6 +126,7 @@ mod imp {
 
         fn map(&self) {
             self.parent_map();
+            self.obj().follow_window();
             let view = self.view.get();
             if view != 0 {
                 unsafe { ffi::gb_view_set_visible(view, true) };
@@ -133,11 +134,14 @@ mod imp {
         }
 
         fn unmap(&self) {
+            if let Some((clock, handler)) = self.paint_clock.take() {
+                clock.disconnect(handler);
+            }
             let view = self.view.get();
             if view != 0 {
                 unsafe { ffi::gb_view_set_visible(view, false) };
             }
-            self.obj().stop_momentum();
+            self.obj().stop_glide();
             self.parent_unmap();
         }
 
@@ -279,6 +283,9 @@ impl PageView {
             }
         }));
         self.update_viewport();
+        if self.is_mapped() {
+            self.follow_window();
+        }
         unsafe {
             ffi::gb_view_set_visible(view, self.is_mapped());
             ffi::gb_view_set_focus(view, self.has_focus());
@@ -286,10 +293,10 @@ impl PageView {
     }
 
     pub fn detach(&self) {
+        self.stop_glide();
         let view = self.imp().view.replace(0);
         self.imp().frame.replace(None);
         self.imp().asked_for_size.set(None);
-        self.stop_momentum();
         if view != 0 {
             engine::destroy_view(view);
         }
@@ -299,6 +306,30 @@ impl PageView {
     /// GTK has nothing to make a small picture for the overview from while the compositor of the desktop shows the page.
     pub fn set_hands_over_frames(&self, on: bool) {
         self.imp().offload.set_enabled(if on { gtk::GraphicsOffloadEnabled::Enabled } else { gtk::GraphicsOffloadEnabled::Disabled });
+    }
+
+    fn window_id(&self) -> u64 {
+        self.root().and_downcast::<gtk::ApplicationWindow>().map_or(0, |window| window.id() as u64)
+    }
+
+    /// Has the page paint just after the window has drawn. The engine has two buffers, and gets one back only after
+    /// the window drew the other. If the page wants to paint just before that, it misses the frame, and so half of all
+    /// frames while it scrolls. If it paints much later, the window has drawn already.
+    fn follow_window(&self) {
+        let imp = self.imp();
+        if self.view() != 0 {
+            unsafe { ffi::gb_view_set_frame_rate(self.view(), self.window_id(), FRAME_RATE) };
+        }
+        if imp.paint_clock.borrow().is_some() {
+            return;
+        }
+        let Some(clock) = self.frame_clock() else { return };
+        let window = self.window_id();
+        let handler = clock.connect_after_paint(move |clock| {
+            let (interval, _) = clock.refresh_info(clock.frame_time());
+            unsafe { ffi::gb_set_paint_time(window, glib::monotonic_time() + interval / 5, interval) };
+        });
+        imp.paint_clock.replace(Some((clock, handler)));
     }
 
     fn redraw(&self) {
@@ -425,7 +456,7 @@ impl PageView {
         if let Some((_, tries)) = self.imp().asked_for_size.take()
             && tries > 0
         {
-            unsafe { ffi::gb_view_set_frame_rate(self.view(), FRAME_RATE) };
+            unsafe { ffi::gb_view_set_frame_rate(self.view(), self.window_id(), FRAME_RATE) };
         }
     }
 
@@ -441,7 +472,7 @@ impl PageView {
             imp.asked_for_size.set(Some((Instant::now(), tries + 1)));
             // Fewer frames of a video leave the page's own frame the time to get ready.
             if tries == 0 {
-                unsafe { ffi::gb_view_set_frame_rate(self.view(), LATE_FRAME_RATE) };
+                unsafe { ffi::gb_view_set_frame_rate(self.view(), self.window_id(), LATE_FRAME_RATE) };
             }
             // The engine has two buffers, and GTK holds both until it has drawn the frame that just came. A page that
             // paints before that has to wait for the next frame, which is far away now.
@@ -482,37 +513,55 @@ impl PageView {
         unsafe { ffi::gb_view_scroll(view, x * scale, y * scale, dx, dy, precise, phase, modifiers(state)) };
     }
 
-    fn stop_momentum(&self) {
-        if let Some(id) = self.imp().momentum.take() {
-            id.remove();
+    /// Fingers came down, on a touchpad or a touchscreen, and hold the page. Returns whether it was moving.
+    fn hold_page(&self) -> bool {
+        let imp = self.imp();
+        let moved = imp.glide.borrow().moves();
+        imp.glide.borrow_mut().touch();
+        imp.touched.set(Some(Instant::now()));
+        self.end_glide();
+        moved
+    }
+
+    /// Fingers let the page go with a speed, in pixels per second.
+    fn let_page_go(&self, x: f64, y: f64) {
+        let imp = self.imp();
+        self.end_glide();
+        let touched_for = imp.touched.take().map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
+        if !imp.glide.borrow_mut().push(x, y, touched_for) {
+            return self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+        }
+        // The engine would let the page glide by itself, but not after it got some momentum from here.
+        self.send_scroll(0.0, 0.0, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
+        let Some(clock) = self.frame_clock() else { return };
+        let last = Cell::new(clock.frame_time());
+        let start = Instant::now();
+        // After the window drew, the engine has the most time to paint the next step.
+        let step = clock.connect_after_paint(glib::clone!(#[weak(rename_to = widget)] self, move |clock| {
+            let now = clock.frame_time();
+            let (x, y) = widget.imp().glide.borrow_mut().step((now - last.replace(now)).max(0) as f64 / 1e6);
+            widget.send_scroll(x, y, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
+            // A page that shows nothing new for so long has come to its end.
+            let stands = start.elapsed() > PAGE_END_WAIT && widget.imp().last_frame.get().is_none_or(|frame| frame.elapsed() > PAGE_END_WAIT);
+            if stands || !widget.imp().glide.borrow().moves() {
+                widget.stop_glide();
+            }
+        }));
+        clock.begin_updating();
+        imp.glide_clock.replace(Some((clock, step)));
+    }
+
+    fn end_glide(&self) {
+        if let Some((clock, step)) = self.imp().glide_clock.take() {
+            clock.disconnect(step);
+            clock.end_updating();
             self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
         }
     }
 
-    /// Lets a flick on a touchpad run out, as other GTK views do.
-    fn start_momentum(&self, velocity_x: f64, velocity_y: f64) {
-        self.stop_momentum();
-        if velocity_x.hypot(velocity_y) < 50.0 {
-            self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
-            return;
-        }
-        const FRICTION: f64 = 4.0;
-        let state = Cell::new((Instant::now(), velocity_x, velocity_y));
-        let id = self.add_tick_callback(move |widget, _| {
-            let (last, x, y) = state.get();
-            let elapsed = last.elapsed().as_secs_f64().min(0.05);
-            widget.send_scroll(x * elapsed, y * elapsed, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
-            let decay = (-FRICTION * elapsed).exp();
-            let (x, y) = (x * decay, y * decay);
-            state.set((Instant::now(), x, y));
-            if x.hypot(y) < 15.0 {
-                widget.imp().momentum.take().map(std::mem::forget);
-                widget.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
-                return glib::ControlFlow::Break;
-            }
-            glib::ControlFlow::Continue
-        });
-        self.imp().momentum.set(Some(id));
+    fn stop_glide(&self) {
+        self.imp().glide.borrow_mut().stop();
+        self.end_glide();
     }
 
     fn count_clicks(&self, button: u32) -> i32 {
@@ -610,7 +659,7 @@ impl PageView {
                 }
             }
             if event.event_type() == gdk::EventType::ButtonPress {
-                widget.stop_momentum();
+                widget.stop_glide();
                 widget.grab_focus();
                 imp.buttons.set(imp.buttons.get() | bit);
                 let clicks = widget.count_clicks(button);
@@ -626,18 +675,27 @@ impl PageView {
 
         let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::KINETIC);
         scroll.connect_scroll(glib::clone!(#[weak(rename_to = widget)] self, #[upgrade_or] glib::Propagation::Proceed, move |controller, dx, dy| {
-            widget.stop_momentum();
             let state = controller.current_event_state();
             if controller.unit() == gdk::ScrollUnit::Surface {
                 widget.send_scroll(dx, dy, true, PRECISE_ONGOING, state);
-            } else if state.contains(gdk::ModifierType::SHIFT_MASK) && dx == 0.0 {
-                widget.send_scroll(dy * NOTCH, 0.0, false, 0, state);
+                return glib::Propagation::Stop;
+            }
+            widget.stop_glide();
+            // With Ctrl it zooms.
+            let notch = if state.contains(gdk::ModifierType::CONTROL_MASK) || !store::flag("wheel-speedup", true) {
+                NOTCH
             } else {
-                widget.send_scroll(dx * NOTCH, dy * NOTCH, false, 0, state);
+                NOTCH * widget.imp().wheel.borrow_mut().turn(if dy != 0.0 { dy } else { dx }, controller.current_event_time() as f64 / 1000.0)
+            };
+            if state.contains(gdk::ModifierType::SHIFT_MASK) && dx == 0.0 {
+                widget.send_scroll(dy * notch, 0.0, false, 0, state);
+            } else {
+                widget.send_scroll(dx * notch, dy * notch, false, 0, state);
             }
             glib::Propagation::Stop
         }));
-        scroll.connect_decelerate(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| widget.start_momentum(x, y)));
+        scroll.connect_scroll_begin(glib::clone!(#[weak(rename_to = widget)] self, move |_| { widget.hold_page(); }));
+        scroll.connect_decelerate(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| widget.let_page_go(x, y)));
         self.add_controller(scroll);
 
         let pinch = gtk::GestureZoom::new();
@@ -662,9 +720,8 @@ impl PageView {
         let caught = std::rc::Rc::new(Cell::new(false));
         touch.connect_drag_begin(glib::clone!(#[weak(rename_to = widget)] self, #[strong] way, #[strong] caught, #[strong] pinched, move |gesture, x, y| {
             let imp = widget.imp();
-            widget.stop_momentum();
             // A page that came to its end stands still before its time.
-            let glides = imp.glides_until.take().is_some_and(|end| Instant::now() < end);
+            let glides = widget.hold_page();
             caught.set(glides && imp.last_frame.get().is_some_and(|frame| frame.elapsed() < Duration::from_millis(100)));
             // The finger that stays after a pinch begins another drag.
             if is(gesture, gdk::EventType::TouchBegin) {
@@ -712,15 +769,14 @@ impl PageView {
                 rest();
                 return end();
             }
-            end();
             // A finger that rested before it was lifted has no speed left.
             let now = gesture.current_event_time();
             let start = way.borrow().iter().copied().find(|at| now.wrapping_sub(at.0) <= FLICK_TIME);
-            if let Some(start) = start.filter(|start| now != start.0) {
-                let speed = (x - start.1).hypot(y - start.2) * 1000.0 / now.wrapping_sub(start.0) as f64;
-                let seconds = (speed / GLIDE_END).max(1.0).ln() / GLIDE_DECAY;
-                widget.imp().glides_until.set(Some(Instant::now() + Duration::from_secs_f64(seconds)));
-            }
+            let speed = start.filter(|start| now != start.0).map_or((0.0, 0.0), |start| {
+                let seconds = now.wrapping_sub(start.0) as f64 / 1000.0;
+                ((start.1 - x) / seconds, (start.2 - y) / seconds)
+            });
+            widget.let_page_go(speed.0, speed.1);
         }));
         self.add_controller(touch);
 

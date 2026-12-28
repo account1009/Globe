@@ -2,7 +2,7 @@
 """Drives Globe on a private headless GNOME display, with real input and screenshots.
 
 usage: desktop.py <output folder> <steps file> [globe arguments...]
-Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | tap X Y | swipe X Y X Y [rest] | pinch X Y | shot name | size W H | sh command
+Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | flick N [rest] | tap X Y | swipe X Y X Y [rest] | pinch X Y | shot name | size W H | sh command
 """
 import os, re, subprocess, sys, time
 import gi
@@ -90,6 +90,10 @@ try:
             if cmd == 'click':
                 b = int(p[2], 0) if len(p) > 2 else 0x110
                 rdcall('NotifyPointerButton', '(ib)', b, True); time.sleep(.05); rdcall('NotifyPointerButton', '(ib)', b, False); time.sleep(.1)
+        elif cmd == 'flick': # two fingers on a touchpad, which go some way in 8 steps, and may rest before they leave it
+            p = [float(v) for v in rest.split()] + [0]
+            for i in range(8): rdcall('NotifyPointerAxis', '(ddu)', 0., p[0] / 8, 4); time.sleep(.012)
+            time.sleep(p[1]); rdcall('NotifyPointerAxis', '(ddu)', 0., 0., 5)
         elif cmd == 'drag': # with the left button, from one place to another
             x1, y1, x2, y2 = (float(v) * scale for v in rest.split())
             rdcall('NotifyPointerMotionAbsolute', '(sdd)', stream, x1, y1); time.sleep(.1); rdcall('NotifyPointerButton', '(ib)', 0x110, True)

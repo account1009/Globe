@@ -5,6 +5,7 @@ mod dialogs;
 mod downloads;
 mod engine;
 mod ffi;
+mod glide;
 mod library;
 mod location;
 mod page_view;

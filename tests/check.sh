@@ -5,7 +5,7 @@ here=$(dirname "$(realpath "$0")"); out=$(realpath -m "$1") failed=0
 export GLOBE=$2
 mkdir -p "$out/steps"
 # A software renderer needs more time at the start.
-for name in dialogs input narrow_touch flick_touch flick_scaled_touch tabs; do sed '0,/^wait .*/s//wait 12/' "$here/$name.steps" > "$out/steps/$name.steps"; done
+for name in dialogs input narrow_touch flick_touch flick_scaled_touch flick_pad flick_wheel forget tabs; do sed '0,/^wait .*/s//wait 12/' "$here/$name.steps" > "$out/steps/$name.steps"; done
 expect() { # <scenario> <line>...
   name=$1; shift
   for line; do
@@ -21,6 +21,10 @@ try() {
       narrow_touch) expect narrow_touch 'page: scrolled true' 'the app is still running';;
       flick_touch) expect flick_touch 'page: moved 400 ' 'page: clicked' 'the app is still running';;
       flick_scaled_touch) expect flick_scaled_touch 'scale 1.25' 'page: moved 400 ' 'the app is still running';;
+      flick_pad) expect flick_pad 'page: moved 200 ' 'page: moved [0-9]{4,} ' 'the app is still running';;
+      flick_wheel) expect flick_wheel 'page: moved 120 ' 'page: moved [23][0-9]{3} ' 'page: moved -120 ' 'page: moved 1440 ' 'the app is still running';;
+      forget) expect forget 'page: been here: true true' 'the app is still running'
+        tail -n 1 "$out/forget.log" | grep -q 'false false' || { echo 'forget: incognito did not forget'; failed=1; bad="$bad forget"; };;
       tabs) expect tabs 'the app exited with 0';;
     esac
   done
@@ -30,6 +34,8 @@ bad=
 try "$out/steps/dialogs.steps" "$out/steps/input.steps"
 try "$out/steps/narrow_touch.steps" "$out/steps/flick_touch.steps"
 try "$out/steps/tabs.steps" "$out/steps/flick_scaled_touch.steps"
+try "$out/steps/flick_pad.steps" "$out/steps/flick_wheel.steps"
+try "$out/steps/forget.steps"
 if [ $failed = 1 ]; then
   echo "Once more:$bad"; again=$(printf '%s\n' $bad | sort -u); failed=0
   for name in $again; do try "$out/steps/$name.steps"; done

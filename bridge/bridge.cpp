@@ -1014,10 +1014,15 @@ void gb_view_set_viewport(uint64_t id, int32_t width, int32_t height, double sca
     s_hub->async_view_set_viewport(id, { width, height }, scale);
     s_hub->async_view_set_window_size(id, { static_cast<int>(width / scale), static_cast<int>(height / scale) });
 }
-void gb_view_set_frame_rate(uint64_t id, double frames_per_second)
+void gb_view_set_frame_rate(uint64_t id, uint64_t window, double frames_per_second)
 {
     HUB_OR_RETURN();
-    s_hub->async_view_set_display_metadata(id, {}, frames_per_second, {});
+    s_hub->async_view_set_display_metadata(id, window, frames_per_second, {});
+}
+void gb_set_paint_time(uint64_t window, int64_t time, int64_t interval)
+{
+    HUB_OR_RETURN();
+    s_hub->async_did_refresh_display(window, MonotonicTime {} + AK::Duration::from_microseconds(time), AK::Duration::from_microseconds(interval));
 }
 void gb_view_set_visible(uint64_t id, bool visible)
 {
