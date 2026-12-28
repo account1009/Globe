@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What pages ask of the user: dialogs, pickers, menus and permissions.
-use crate::{app, engine::{self, Event, Kind}, ffi, store, tab::Tab, window::Window};
+use crate::{app, engine::{self, Event, Kind}, extensions, ffi, store, tab::Tab, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use serde_json::Value;
@@ -337,7 +337,7 @@ pub fn context_menu(tab: &Tab, event: Event) {
         let more = if text.trim().chars().count() > 24 { "…" } else { "" };
         let label = format!("Search {} for “{}{more}”", store::search_engine().name, short.replace('_', "__"));
         section(vec![("copy", "_Copy", true, edit(3)), ("search", &label, true, open(&store::search_url(text)))]);
-    } else if flags & (engine::MENU_LINK | engine::MENU_IMAGE | engine::MENU_MEDIA) == 0 {
+    } else if flags & (engine::MENU_LINK | engine::MENU_IMAGE | engine::MENU_MEDIA) == 0 && !tab.is_popup {
         section(vec![
             ("back", "_Back", tab.has(engine::CAN_GO_BACK), window("win.back")),
             ("forward", "_Forward", tab.has(engine::CAN_GO_FORWARD), window("win.forward")),
@@ -352,6 +352,14 @@ pub fn context_menu(tab: &Tab, event: Event) {
     }
     if flags & engine::MENU_INSPECT != 0 && store::flag("developer-tools", false) {
         section(vec![("inspect", "Ins_pect Element", true, edit(8))]);
+    }
+
+    if flags & engine::MENU_EXTENSIONS != 0 {
+        let items = engine::take(unsafe { ffi::gb_extension_menu(view) }).unwrap_or_default();
+        extensions::add_menu_items(&menu, &actions, "page", view, &items, true);
+    }
+    if menu.n_items() == 0 {
+        return;
     }
 
     let popover = gtk::PopoverMenu::from_model(Some(&menu));

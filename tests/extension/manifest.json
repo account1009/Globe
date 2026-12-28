@@ -1,0 +1,52 @@
+{
+  "manifest_version": 2,
+  "name": "Globe <b>Test</b>",
+  "version": "1.0",
+  "description": "Tries what Globe does for extensions.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "test@globe.example"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "menus",
+    "<all_urls>"
+  ],
+  "optional_permissions": [
+    "history"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "browser_action": {
+    "default_title": "Test & Button",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "commands": {
+    "note": {
+      "suggested_key": {
+        "default": "Alt+Shift+U"
+      },
+      "description": "Counts"
+    },
+    "windows": {
+      "suggested_key": {
+        "default": "Alt+Shift+W"
+      },
+      "description": "Moves tabs and windows"
+    },
+    "taken": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+T"
+      },
+      "description": "Is a shortcut of Globe"
+    }
+  }
+}

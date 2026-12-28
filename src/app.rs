@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The application: it starts the engine, and hands the engine's events to the tabs and windows.
-use crate::{APP_ID, dialogs, downloads, engine::{self, Event, Kind}, ffi, preferences, shortcuts, store, tab::Tab, window::Window};
+use crate::{APP_ID, dialogs, downloads, engine::{self, Event, Kind}, extensions, ffi, preferences, shortcuts, store, tab::Tab, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, path::PathBuf};
@@ -320,7 +320,7 @@ pub fn unregister(tab: &Tab) {
 pub fn tab_with_root(root: &gtk::Widget) -> Option<Tab> {
     TABS.with_borrow(|tabs| tabs.iter().find(|tab| tab.root.upcast_ref::<gtk::Widget>() == root).cloned())
 }
-fn tab_with_view(view: u64) -> Option<Tab> {
+pub fn tab_with_view(view: u64) -> Option<Tab> {
     TABS.with_borrow(|tabs| tabs.iter().find(|tab| view != 0 && tab.view() == view).cloned())
 }
 /// The oldest one is the first.
@@ -348,13 +348,16 @@ pub fn toast(widget: &impl IsA<gtk::Widget>, text: &str) {
     }
 }
 pub fn tab_changed(tab: &Tab) {
+    if tab.is_popup {
+        return;
+    }
     if let Some(window) = Window::of(&tab.root) {
         window.tab_changed(tab);
     }
     save_session_soon();
 }
 pub fn show_tab(tab: &Tab) {
-    if let Some(window) = Window::of(&tab.root) {
+    if let Some(window) = Window::of(&tab.root).filter(|_| !tab.is_popup) {
         window.show_tab(tab);
     }
 }
@@ -381,7 +384,7 @@ pub fn switch_to(tab: &Tab, from: &impl IsA<gtk::Widget>) {
 }
 pub fn open_beside(tab: &Tab, url: &str) {
     if let Some(window) = Window::of(&tab.root) {
-        window.add_tab(Some(tab), false).load(url);
+        window.add_tab(Some(tab).filter(|tab| !tab.is_popup), tab.is_popup).load(url);
     }
 }
 pub fn ask_for_next_download() {
@@ -465,11 +468,32 @@ fn handle(event: Event) {
             return;
         }
         Kind::Disconnected => return engine_stopped(),
+        Kind::ExtensionIcon => return extensions::icon_arrived(event),
+        Kind::Extensions => return extensions::changed(event),
+        Kind::ExtensionShortcuts => return shortcuts::set_extension_keys(event.text(), event.s2.as_deref().unwrap_or("")),
+        Kind::PopupOpen => return extensions::open_popup(event),
+        Kind::PopupResize => return extensions::resize_popup(event.view, event.a, event.b),
+        Kind::PopupShow => return extensions::show_popup(event.view, true),
+        Kind::PopupClose => return if extensions::popup_tab(event.view).is_some() { extensions::dismiss_popup() },
+        Kind::ExtensionPrompt => return extensions::ask(event),
+        Kind::ExtensionPromptClose => return extensions::withdraw_prompt(event.id),
+        Kind::ExtensionNotice => return extensions::notice(event.text(), event.s2.as_deref().unwrap_or("")),
+        Kind::ChooseExtension => return extensions::choose_file(),
+        Kind::WindowRequest => return extensions::window_request(event),
         Kind::SearchSuggestions | Kind::Unknown => return,
         _ => {}
     }
     // A tab can close while events for it are still on their way.
-    let Some(tab) = tab_with_view(event.view) else { return };
+    let Some(tab) = tab_with_view(event.view) else {
+        if let Some(tab) = extensions::popup_tab(event.view) {
+            match event.kind {
+                Kind::Close => extensions::dismiss_popup(),
+                Kind::Visit | Kind::VisitTitle | Kind::Favicon | Kind::Activate | Kind::Fullscreen | Kind::FindResult | Kind::Discard => {}
+                _ => tab.handle(event),
+            }
+        }
+        return;
+    };
     match event.kind {
         Kind::Visit if !tab.private => store::visit(event.text(), event.s2.as_deref().unwrap_or("")),
         Kind::VisitTitle if !tab.private => store::retitle(event.text(), event.s2.as_deref().unwrap_or("")),
@@ -494,7 +518,9 @@ fn handle(event: Event) {
 fn open_tab(event: Event) {
     let private = event.b != 0;
     let source = tab_with_view(event.view);
-    let beside = source.as_ref().and_then(|tab| Window::of(&tab.root)).filter(|window| window.private == private && event.c == 0);
+    // What an extension or a notification opens belongs to no tab, and goes to the window that is in use.
+    let in_use = || active_window().filter(|window| window.private == private).or_else(|| windows().into_iter().rev().find(|window| window.private == private));
+    let beside = source.as_ref().and_then(|tab| Window::of(&tab.root)).filter(|window| window.private == private).or_else(in_use).filter(|window| event.c == 0 && !window.closing.get());
     let new = beside.is_none();
     let window = beside.unwrap_or_else(|| new_empty_window(private));
     let tab = window.add_tab(source.as_ref().filter(|_| !new), new || event.a != 0);
@@ -505,6 +531,8 @@ fn open_tab(event: Event) {
     }
     if new {
         window.present();
+    } else if source.is_none() && event.a != 0 {
+        tab.focus();
     }
 }
 

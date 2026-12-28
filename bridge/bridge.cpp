@@ -78,6 +78,7 @@ struct View {
     bool visible { false };
     double scale { 1 };
     Optional<Web::HTML::PreparedNavigationDescriptor> menu_link;
+    Vector<WebView::ExtensionMenu> extension_menus;
 };
 
 HashMap<u64, NonnullOwnPtr<View>>& views()
@@ -176,9 +177,16 @@ Core::AnonymousBuffer system_theme()
     return buffer;
 }
 
+Vector<String>& browser_shortcuts()
+{
+    static auto* shortcuts = new Vector<String>;
+    return *shortcuts;
+}
+
 Hub::UIInfo ui_info()
 {
     Hub::UIInfo info {};
+    info.browser_shortcuts = browser_shortcuts();
     info.interface_color_scheme = s_dark ? Web::CSS::PreferredColorScheme::Dark : Web::CSS::PreferredColorScheme::Light;
     info.supports_selection_clipboard = true;
     info.supports_private_browsing_windows = true;
@@ -201,6 +209,45 @@ JsonObject option_json(Web::HTML::SelectItemOption const& option)
     object.set("selected"sv, option.selected);
     object.set("disabled"sv, option.disabled);
     return object;
+}
+
+JsonArray groups_json(Vector<Hub::ExtensionPermissionGroup> const& groups)
+{
+    JsonArray list;
+    for (auto const& group : groups) {
+        JsonObject object;
+        JsonArray lines;
+        for (auto const& line : group.lines)
+            lines.must_append(line);
+        object.set("heading"sv, group.heading);
+        object.set("lines"sv, move(lines));
+        list.must_append(move(object));
+    }
+    return list;
+}
+
+ByteString menus_json(Vector<WebView::ExtensionMenu> const& menus)
+{
+    JsonArray list;
+    for (auto const& menu : menus) {
+        JsonObject object;
+        JsonArray items;
+        for (auto const& item : menu.items) {
+            JsonObject entry;
+            entry.set("id"sv, item.id);
+            if (item.parent_id.has_value())
+                entry.set("parent"sv, *item.parent_id);
+            entry.set("type"sv, item.type);
+            entry.set("title"sv, item.title);
+            entry.set("enabled"sv, item.enabled);
+            entry.set("checked"sv, item.checked);
+            items.must_append(move(entry));
+        }
+        object.set("name"sv, menu.extension_name);
+        object.set("items"sv, move(items));
+        list.must_append(move(object));
+    }
+    return list.serialized().to_byte_string();
 }
 
 class Connection final : public IPC::ConnectionToServer<HubClientEndpoint, HubServerEndpoint, HubClientDefaults> {
@@ -632,15 +679,14 @@ public:
         if (request.selected_text.has_value())
             event.s3(request.selected_text->to_byte_string());
         view->menu_link = move(request.link_navigation);
+        flags |= request.extension_menus.is_empty() ? 0 : GB_MENU_EXTENSIONS;
+        view->extension_menus = move(request.extension_menus);
         event.nums(request.widget_position.x(), request.widget_position.y(), flags).send();
     }
     // What Globe has no interface for is declined, so that the page is not left waiting.
     virtual void view_request_passkey_choice(u64 id, u64 answer, WebView::PasskeyChoiceKind, String, Vector<Utf16String>) override { async_view_answer_passkey_choice(id, answer, {}); }
     virtual void view_request_security_key_prompt(u64 id, u64 answer, WebView::SecurityKeyPromptKind, String, ByteBuffer) override { async_view_answer(id, answer, false); }
     virtual void view_request_pin(u64 id, u64 answer, WebView::PinPromptReason, String) override { async_view_answer_pin(id, answer, {}); }
-    virtual void extension_install_prompt(Hub::ExtensionInstallPrompt prompt) override { async_answer_extension_install(prompt.request_id, false); }
-    virtual void extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) override { async_answer_extension_permission_prompt(prompt.request_id, false); }
-    virtual void window_request(WebView::WindowRequest request) override { async_window_request_done(request.id, "Not supported"_string, {}); }
     virtual void extension_history_search(WebView::ExtensionHistorySearch search) override { async_extension_history_search_done(search.id, {}); }
     virtual void extension_bookmarks_read(u64 request) override { async_extension_bookmarks_read(request, "[]"_string); }
     virtual void extension_sessions_request(u64 request, bool restore, Optional<u64>) override
@@ -667,6 +713,145 @@ public:
     virtual void external_url_release_handler(u64 handler) override { m_external_urls.remove(handler); }
     virtual void capture_request_authorization(WebView::CaptureDevice device) override { async_capture_authorization_changed(device, WebView::CaptureAuthorization::Authorized); }
     virtual void default_browser_make_default() override { async_default_browser_make_default_finished(true, {}); }
+
+    // ^HubClient: extensions
+    JsonObject action_state_json(Hub::ExtensionActionState const& state, HashTable<u64>& icons)
+    {
+        JsonObject object;
+        object.set("title"sv, state.title);
+        object.set("badge"sv, state.badge_text);
+        object.set("enabled"sv, state.enabled);
+        if (state.badge_background_color.has_value())
+            object.set("background"sv, MUST(String::formatted("{:08x}", state.badge_background_color->value())));
+        if (state.badge_text_color.has_value())
+            object.set("color"sv, MUST(String::formatted("{:08x}", state.badge_text_color->value())));
+        if (!state.icon.has_value() || !state.icon->is_valid())
+            return object;
+        auto const& bitmap = *state.icon->bitmap();
+        // The same few icons come with each change of a badge, so each is only sent once for as long as it is in use.
+        u64 id = 14695981039346656037ull;
+        auto add = [&](u64 value) { id = (id ^ value) * 1099511628211ull; };
+        add(bitmap.width());
+        add(bitmap.height());
+        for (int y = 0; y < bitmap.height(); ++y) {
+            auto const* line = bitmap.scanline(y);
+            for (int x = 0; x < bitmap.width(); ++x)
+                add(line[x]);
+        }
+        icons.set(id);
+        if (!m_sent_icons.contains(id)) {
+            m_sent_icons.set(id);
+            Event event(GB_EVENT_EXTENSION_ICON);
+            event.id(id).nums(bitmap.width(), bitmap.height(), static_cast<i64>(bitmap.pitch()));
+            event.event.data = bitmap.scanline_u8(0);
+            event.send();
+        }
+        object.set("icon"sv, String::number(id));
+        return object;
+    }
+    virtual void extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool) override
+    {
+        HashTable<u64> icons;
+        JsonArray list;
+        for (auto const& action : actions) {
+            // Globe has no place for the sidebars of extensions.
+            if (action.is_sidebar)
+                continue;
+            JsonObject object;
+            object.set("id"sv, action.extension_id);
+            object.set("name"sv, action.display_name);
+            object.set("pinned"sv, action.pinned);
+            object.set("pageAction"sv, action.is_page_action);
+            object.set("options"sv, action.has_options_page);
+            object.set("private"sv, action.runs_in_private_windows);
+            object.set("state"sv, action_state_json(action.state, icons));
+            JsonObject tabs;
+            for (auto const& tab : action.tabs)
+                tabs.set(String::number(tab.tab_id), action_state_json(tab.state, icons));
+            object.set("tabs"sv, move(tabs));
+            list.must_append(move(object));
+        }
+        m_sent_icons = move(icons);
+        Event(GB_EVENT_EXTENSIONS).s1(list.serialized().to_byte_string()).send();
+    }
+    virtual void extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts) override
+    {
+        auto lines = [](Vector<String> const& list) { return MUST(String::join('\n', list)).to_byte_string(); };
+        Event(GB_EVENT_EXTENSION_SHORTCUTS).s1(lines(shortcuts)).s2(lines(private_shortcuts)).send();
+    }
+    virtual void extension_popup_open(u64 id, u64 owner, String extension, Gfx::IntSize size) override
+    {
+        Event(GB_EVENT_POPUP_OPEN, owner).id(id).nums(size.width(), size.height()).s1(extension.to_byte_string()).send();
+    }
+    virtual void extension_popup_resize(u64 id, Gfx::IntSize size) override { Event(GB_EVENT_POPUP_RESIZE, id).nums(size.width(), size.height()).send(); }
+    virtual void extension_popup_show(u64 id) override { Event(GB_EVENT_POPUP_SHOW, id).send(); }
+    virtual void extension_popup_close(u64 id) override { Event(GB_EVENT_POPUP_CLOSE, id).send(); }
+    virtual void extension_sidebar_open(u64 id, u64, String) override
+    {
+        async_destroy_view(id);
+        extension_notice("Sidebars Are Not Supported"_string, "This extension wants to open a sidebar, which Globe cannot show yet."_string);
+    }
+    virtual void extension_install_prompt(Hub::ExtensionInstallPrompt prompt) override
+    {
+        JsonObject texts;
+        texts.set("version"sv, prompt.version_line);
+        texts.set("intro"sv, prompt.intro);
+        texts.set("groups"sv, groups_json(prompt.groups));
+        if (prompt.kept_intro.has_value())
+            texts.set("keptIntro"sv, *prompt.kept_intro);
+        texts.set("keptGroups"sv, groups_json(prompt.kept_groups));
+        texts.set("notice"sv, prompt.notice);
+        Event(GB_EVENT_EXTENSION_PROMPT).id(prompt.request_id).nums(1, prompt.is_signed, prompt.is_update).s1(prompt.title.to_byte_string()).s2(texts.serialized().to_byte_string()).send();
+    }
+    virtual void extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) override
+    {
+        JsonObject texts;
+        texts.set("intro"sv, prompt.intro);
+        texts.set("groups"sv, groups_json(prompt.groups));
+        Event(GB_EVENT_EXTENSION_PROMPT).id(prompt.request_id).nums(0, 1).s1(prompt.title.to_byte_string()).s2(texts.serialized().to_byte_string()).send();
+    }
+    virtual void extension_permission_prompt_close(u64 request) override { Event(GB_EVENT_EXTENSION_PROMPT_CLOSE).id(request).send(); }
+    virtual void extension_notice(String title, String text) override { Event(GB_EVENT_EXTENSION_NOTICE).s1(title.to_byte_string()).s2(text.to_byte_string()).send(); }
+    virtual void choose_extension_to_install() override { Event(GB_EVENT_CHOOSE_EXTENSION).send(); }
+    virtual void window_request(WebView::WindowRequest request) override
+    {
+        using Kind = WebView::WindowRequest::Kind;
+        auto name = [&] {
+            switch (request.kind) {
+            case Kind::MoveTabs: return "move"sv;
+            case Kind::ActivateTab: return "activate"sv;
+            case Kind::SetTabPinned: return "pin"sv;
+            case Kind::OpenWindow: return "open"sv;
+            case Kind::ChangeWindow: return "change"sv;
+            case Kind::RemoveWindow: return "remove"sv;
+            }
+            VERIFY_NOT_REACHED();
+        }();
+        JsonObject object;
+        JsonArray moves, urls;
+        for (auto const& move_ : request.moves) {
+            JsonObject entry;
+            entry.set("view"sv, move_.view_id);
+            entry.set("window"sv, move_.window_key);
+            entry.set("index"sv, move_.index);
+            moves.must_append(move(entry));
+        }
+        for (auto const& url : request.urls)
+            urls.must_append(url.serialize());
+        object.set("kind"sv, name);
+        object.set("moves"sv, move(moves));
+        object.set("urls"sv, move(urls));
+        object.set("view"sv, request.view_id.value_or(0));
+        object.set("window"sv, request.window_key);
+        object.set("pinned"sv, request.pinned);
+        object.set("focused"sv, request.focused.value_or(request.kind == Kind::OpenWindow));
+        if (request.state.has_value())
+            object.set("state"sv, to_underlying(*request.state));
+        object.set("width"sv, request.width.value_or(0));
+        object.set("height"sv, request.height.value_or(0));
+        object.set("private"sv, request.is_private);
+        Event(GB_EVENT_WINDOW_REQUEST).id(request.id).s1(object.serialized().to_byte_string()).send();
+    }
 
     // ^HubClient: downloads
     void report_download(Hub::DownloadState const& download)
@@ -722,6 +907,7 @@ public:
 
 private:
     HashMap<u64, URL::URL> m_external_urls;
+    HashTable<u64> m_sent_icons;
 };
 
 ByteString s_proxy;
@@ -1316,4 +1502,107 @@ void gb_frame_release(uint64_t token)
         s_hub->done_reading(token);
     else
         held_frames().remove(token);
+}
+
+void gb_report_window(GbWindow const* window)
+{
+    HUB_OR_RETURN();
+    WebView::WindowReport report;
+    report.window_key = window->key;
+    report.is_popup = window->is_popup;
+    report.state = static_cast<WebView::WindowState>(window->state);
+    report.is_focused = window->focused;
+    report.is_closing = window->closing;
+    report.is_private = window->is_private;
+    report.bounds = { 0, 0, window->width, window->height };
+    auto count = min(window->n_views, WebView::WindowReport::max_view_count);
+    for (size_t i = 0; i < count; ++i)
+        report.view_ids.append(window->views[i] ? Optional<u64> { window->views[i] } : Optional<u64> {});
+    if (window->current >= 0 && static_cast<size_t>(window->current) < count)
+        report.current_index = static_cast<u32>(window->current);
+    s_hub->async_window_did_report(move(report));
+}
+
+void gb_window_request_done(uint64_t request, char const* error, uint64_t window)
+{
+    HUB_OR_RETURN();
+    s_hub->async_window_request_done(request, error ? Optional<String> { utf8(error) } : Optional<String> {}, window ? Optional<u64> { window } : Optional<u64> {});
+}
+void gb_set_shortcuts(char const* shortcuts)
+{
+    browser_shortcuts().clear();
+    for (auto line : StringView { shortcuts, strlen(shortcuts) }.split_view('\n'))
+        browser_shortcuts().append(MUST(String::from_utf8(line)));
+    HUB_OR_RETURN();
+    s_hub->async_ui_info_changed(ui_info());
+}
+void gb_install_extension(char const* path)
+{
+    HUB_OR_RETURN();
+    s_hub->async_install_extension_from_file(ByteString { path, strlen(path) });
+}
+void gb_answer_extension(uint64_t prompt, bool installs, bool accepted)
+{
+    HUB_OR_RETURN();
+    if (installs)
+        s_hub->async_answer_extension_install(prompt, accepted);
+    else
+        s_hub->async_answer_extension_permission_prompt(prompt, accepted);
+}
+void gb_extension_pin(char const* extension, bool pinned)
+{
+    HUB_OR_RETURN();
+    s_hub->async_set_extension_pinned(utf8(extension), pinned);
+}
+void gb_extension_options(uint64_t id, char const* extension)
+{
+    HUB_OR_RETURN();
+    s_hub->async_open_extension_options_page(id, utf8(extension));
+}
+void gb_extension_click(uint64_t id, char const* extension)
+{
+    HUB_OR_RETURN();
+    s_hub->async_extension_action_clicked(id, utf8(extension), false);
+}
+void gb_extension_shortcut(uint64_t id, char const* shortcut)
+{
+    HUB_OR_RETURN();
+    s_hub->async_extension_command_activated(id, utf8(shortcut));
+}
+char* gb_extension_menu(uint64_t id)
+{
+    auto* view = find(id);
+    return strdup(view ? menus_json(view->extension_menus).characters() : "[]");
+}
+char* gb_extension_button_menu(uint64_t id, char const* extension)
+{
+    HUB_OR_RETURN(strdup("[]"));
+    return strdup(menus_json(s_hub->extension_button_menu_items(id, utf8(extension))).characters());
+}
+void gb_extension_menu_click(uint64_t id, uint64_t item)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_click_extension_menu_item(id, item, 0);
+}
+void gb_view_set_pinned(uint64_t id, bool pinned)
+{
+    HUB_OR_RETURN();
+    s_hub->async_view_set_pinned(id, pinned);
+}
+void gb_popup_adopt(uint64_t id, bool is_private, double scale)
+{
+    HUB_OR_RETURN();
+    s_hub->adopt(id, s_hub->view_description(id), is_private, scale);
+    s_hub->async_view_set_system_theme(id, system_theme());
+    s_hub->async_view_set_page_background_color_to_system_canvas(id, s_websites_dark);
+}
+void gb_popup_shown(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_extension_popup_did_show(id);
+}
+void gb_popup_dismissed(uint64_t id)
+{
+    HUB_OR_RETURN();
+    s_hub->async_extension_popup_dismissed(id);
 }

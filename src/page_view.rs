@@ -34,6 +34,8 @@ mod imp {
         /// Stands in for the last frame of a page that was out of sight for so long that its memory was taken back.
         pub preview: RefCell<Option<gdk::Texture>>,
         pub viewport: Cell<(i32, i32, f64)>,
+        /// The size of a page that decides on it itself, or zero.
+        pub fixed_size: Cell<(i32, i32)>,
         /// When the page last got a size or was asked to paint at it, and how often it was asked.
         pub asked_for_size: Cell<Option<(Instant, u32)>>,
         pub pointer: Cell<(f64, f64)>,
@@ -95,7 +97,13 @@ mod imp {
 
     impl WidgetImpl for PageView {
         fn measure(&self, orientation: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
-            let natural = if orientation == gtk::Orientation::Horizontal { 800 } else { 600 };
+            let fixed = self.fixed_size.get();
+            let natural = match orientation {
+                gtk::Orientation::Horizontal if fixed.0 > 0 => fixed.0,
+                gtk::Orientation::Horizontal => 800,
+                _ if fixed.1 > 0 => fixed.1,
+                _ => 600,
+            };
             (0, natural, -1, -1)
         }
 
@@ -265,7 +273,9 @@ impl PageView {
 
     /// The scale of the monitor, which can be a fraction.
     pub fn scale(&self) -> f64 {
-        self.native().and_then(|native| native.surface()).map_or(1.0, |surface| surface.scale())
+        let surface = self.native().and_then(|native| native.surface());
+        // A popover has no surface before it is shown, but will be where its window is.
+        surface.or_else(|| self.root().and_then(|root| root.surface())).map_or(1.0, |surface| surface.scale())
     }
 
     pub fn attach(&self, view: u64) {
@@ -433,6 +443,9 @@ impl PageView {
     /// lay the page out with a width of zero, which takes much more memory and misleads its scripts. A wrong size has it lay
     /// the page out again as the tab is shown, into larger buffers.
     fn expected_size(&self) -> (i32, i32) {
+        if self.imp().fixed_size.get().0 > 0 {
+            return self.imp().fixed_size.get();
+        }
         if let Some(tabs) = self.ancestor(adw::TabView::static_type())
             && tabs.width() > 0
         {
@@ -445,6 +458,19 @@ impl PageView {
             return (width, height);
         }
         (store::number("page-width", width as i64) as i32, store::number("page-height", height as i64) as i32)
+    }
+
+    pub fn set_fixed_size(&self, width: i32, height: i32) {
+        if self.imp().fixed_size.replace((width, height)) != (width, height) {
+            self.queue_resize();
+            if !self.is_mapped() {
+                self.update_viewport();
+            }
+        }
+    }
+    pub fn has_frame_of_its_size(&self) -> bool {
+        let (width, height, _) = self.imp().viewport.get();
+        self.imp().frame.borrow().as_ref().is_some_and(|frame| (frame.width, frame.height) == (width, height))
     }
 
     fn await_size(&self) {

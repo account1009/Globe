@@ -22,7 +22,9 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
 - **Dark websites**: in the dark style, Globe also darkens websites that only have a light one. Preferences can turn it off
 - A start page with the websites that you visit most, or any website that you choose for new tabs
 - **Shortcuts that you can change**, in the preferences or in a text file that you can copy to another computer
-- A blocker for ads and trackers, which you can turn on in the preferences. It does not stop the ads in YouTube videos
+- **Extensions** made for Firefox, such as uBlock Origin, with their buttons, popups, menus and shortcuts
+- A blocker for ads and trackers, which you can turn on in the preferences. It does not stop the ads in YouTube videos,
+  but uBlock Origin does
 - Mobile websites on phones
 - Incognito windows, bookmarks in a sidebar, history, and session restore
 - Downloads, with a list of the finished ones that stays after a restart
@@ -32,6 +34,18 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
 Ctrl+L or Alt+D goes to the address bar, and Ctrl+D bookmarks the page.
 
 The engine is young. Expect pages that look wrong or do not work, and keep another browser for what matters.
+
+### Extensions
+
+Open an extension on [addons.mozilla.org](https://addons.mozilla.org), choose “Download file” below the big button, and
+then “Install” in the message that appears. “Extensions” in the main menu lists what is installed, and also installs files.
+An extension runs in incognito windows only if you allow it there.
+
+After you install uBlock Origin, give it a few minutes to update its lists. Until then, YouTube may still show ads.
+
+Not every extension works. Sidebars are missing, and extensions get nothing from your bookmarks, history and closed tabs.
+Globe installs extensions that Mozilla signed. For others, turn on “Allow unsigned extensions” in the engine's own
+settings.
 
 ## Screenshots
 
@@ -203,7 +217,7 @@ graphics card. GitHub uses this one.
 
 ## Not there yet
 
-Extensions, passkeys and security keys, page translation, printing, location, and search suggestions from the web.
+Passkeys and security keys, sidebars of extensions, page translation, printing, location, and search suggestions from the web.
 Requests of pages for these are declined.
 
 ## Licence

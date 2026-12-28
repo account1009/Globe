@@ -1,0 +1,5 @@
+# An extension opens, moves, pins and closes tabs and windows.
+wait 4
+key alt+shift+w
+wait 14
+shot after

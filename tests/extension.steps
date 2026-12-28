@@ -1,0 +1,33 @@
+# The shortcut, the menus and the popup of an extension, and the page has the keyboard again after the popup.
+wait 4
+key alt+shift+u
+wait 1
+shot badge
+click 899 22 0x111
+wait 1
+shot button_menu
+click 886 74
+wait 1
+click 700 200 0x111
+wait 1
+click 760 465
+wait 1
+shot menu
+click 740 254
+wait 1
+click 60 106
+wait 0.5
+click 899 22
+wait 2
+shot popup
+key Escape
+wait 1
+text typed
+wait 1
+click 899 22
+wait 2
+click 794 198
+wait 2
+shot permission
+click 662 470
+wait 1

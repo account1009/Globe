@@ -47,3 +47,10 @@ window.incognito .top-bar.raised {
 
 /* Round corners below the page would cut it, and GTK would have to draw all of it for each frame. */
 window.browser.csd { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+
+label.extension-badge { font-size: 8px; font-weight: bold; min-width: 6px; min-height: 0; padding: 0 3px; margin: 0 -7px -6px 0; border-radius: 6px; background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+popover.extension-list > contents { padding: 6px; }
+popover.extension-list label.heading { padding: 6px 12px; }
+popover.extension-list button { font-weight: normal; }
+popover.extension-popup > contents { padding: 0; }
+popover.extension-popup label.caption-heading { padding: 6px 12px; }

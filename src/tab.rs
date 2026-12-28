@@ -9,6 +9,8 @@ pub struct Inner {
     pub root: gtk::Overlay,
     pub page: PageView,
     pub private: bool,
+    /// It is the popup of an extension, and in no window's row of tabs.
+    pub is_popup: bool,
     pub url: RefCell<String>,
     pub title: RefCell<String>,
     pub flags: Cell<i64>,
@@ -53,6 +55,13 @@ impl PartialEq for Tab {
 
 impl Tab {
     pub fn new(private: bool) -> Self {
+        Self::make(private, false)
+    }
+    /// The page of a popup of an extension, which is as large as the page asks for.
+    pub fn new_popup(private: bool) -> Self {
+        Self::make(private, true)
+    }
+    fn make(private: bool, is_popup: bool) -> Self {
         let page = PageView::default();
         let crash = adw::StatusPage::builder().icon_name("computer-fail-symbolic").title("This Page Stopped Working").build();
         let reload = gtk::Button::builder().label("_Reload").use_underline(true).halign(gtk::Align::Center)
@@ -65,7 +74,7 @@ impl Tab {
         crash.set_focusable(true);
         crash.add_css_class("background");
         crash.set_visible(false);
-        let stack = gtk::Stack::new();
+        let stack = gtk::Stack::builder().hhomogeneous(!is_popup).vhomogeneous(!is_popup).build();
         stack.add_named(&start, Some("start"));
         stack.add_named(&page, Some("page"));
 
@@ -73,12 +82,15 @@ impl Tab {
             .ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(80).css_classes(["osd", "link-status"]).build();
         link.set_can_target(false);
         let root = gtk::Overlay::builder().child(&stack).build();
+        if is_popup {
+            root.set_halign(gtk::Align::Center);
+        }
         root.add_overlay(&link);
         // The page stays behind this, since the engine waits for it to be drawn again before it calls it recovered.
         root.add_overlay(&crash);
 
         let tab = Tab(Rc::new(Inner {
-            root, page, private, stack, crash, link,
+            root, page, private, is_popup, stack, crash, link,
             url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
             icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
             closed: Default::default(), close_requested: Default::default(), waiting: Default::default(),

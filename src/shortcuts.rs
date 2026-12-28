@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keyboard shortcuts. A page gets most keys first, and the browser those that the page made no use of. The user can
 //! change them in the preferences or in a text file, which also works on another computer.
-use crate::{app, page_view::PageView, store};
+use crate::{app, engine, ffi, page_view::PageView, store, window::Window};
 use gtk::{gdk, gio, glib, prelude::*};
 use std::{cell::{Cell, RefCell}, collections::BTreeMap, path::PathBuf};
 
@@ -106,6 +106,7 @@ pub fn load() {
         CUSTOM.set(parse(&text));
     }
     bind();
+    tell_engine();
 }
 
 fn parse(text: &str) -> BTreeMap<&'static str, Vec<String>> {
@@ -228,11 +229,71 @@ pub fn reset_all() {
 fn changed() {
     bind();
     save();
+    tell_engine();
     let menus = MENUS.with_borrow(|menus| menus.iter().filter_map(|(menu, items)| Some((menu.upgrade()?, items.clone()))).collect::<Vec<_>>());
     for (menu, items) in menus {
         fill(&menu, &items);
     }
     app::windows().iter().for_each(|window| window.shortcuts_changed());
+}
+
+thread_local! {
+    /// The key of an extension that is held down.
+    static HELD: Cell<u32> = const { Cell::new(0) };
+    /// The shortcuts that extensions have in windows, and in incognito windows, with their names for them.
+    static EXTENSION_KEYS: RefCell<[Vec<(gdk::Key, gdk::ModifierType, String)>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
+}
+/// The keys that extensions call otherwise than GTK does.
+const EXTENSION_NAMES: [(&str, &str); 5] = [("Comma", "comma"), ("Period", "period"), ("PageUp", "Page_Up"), ("PageDown", "Page_Down"), ("Space", "space")];
+
+/// Reads a shortcut as extensions write it, such as Alt+Shift+U.
+fn from_extension(text: &str) -> Option<(gdk::Key, gdk::ModifierType)> {
+    let mut parts: Vec<&str> = text.split('+').collect();
+    let name = parts.pop()?;
+    let mut modifiers = gdk::ModifierType::empty();
+    for part in parts {
+        modifiers |= match part {
+            "Alt" => gdk::ModifierType::ALT_MASK,
+            "Ctrl" => gdk::ModifierType::CONTROL_MASK,
+            "Shift" => gdk::ModifierType::SHIFT_MASK,
+            _ => return None,
+        };
+    }
+    let name = EXTENSION_NAMES.iter().find(|names| names.0 == name).map_or(name, |names| names.1);
+    Some((normal(gdk::Key::from_name(name)?), modifiers))
+}
+fn to_extension(binding: &Binding) -> Option<String> {
+    if binding.modifiers.contains(gdk::ModifierType::SUPER_MASK) {
+        return None;
+    }
+    let name = binding.key.name()?;
+    let name = EXTENSION_NAMES.iter().find(|names| names.1 == name).map_or(name.to_string(), |names| names.0.to_owned());
+    let name = if name.chars().count() == 1 { name.to_uppercase() } else { name };
+    let modifiers = [(gdk::ModifierType::ALT_MASK, "Alt+"), (gdk::ModifierType::CONTROL_MASK, "Ctrl+"), (gdk::ModifierType::SHIFT_MASK, "Shift+")];
+    Some(modifiers.iter().filter(|modifier| binding.modifiers.contains(modifier.0)).map(|modifier| modifier.1).collect::<String>() + &name)
+}
+/// Extensions get none of Globe's own shortcuts.
+fn tell_engine() {
+    let names = BINDINGS.with_borrow(|bindings| bindings.iter().filter_map(to_extension).collect::<Vec<_>>()).join("\n");
+    unsafe { ffi::gb_set_shortcuts(engine::c(&names).as_ptr()) };
+}
+pub fn set_extension_keys(normal: &str, private: &str) {
+    let read = |text: &str| text.lines().filter_map(|line| from_extension(line).map(|(key, modifiers)| (key, modifiers, line.to_owned()))).collect();
+    EXTENSION_KEYS.set([read(normal), read(private)]);
+}
+/// Runs the shortcut of an extension, if the keys are one.
+fn run_extension(widget: Option<gtk::Widget>, key: gdk::Key, code: u32, state: gdk::ModifierType) -> bool {
+    if EXTENSION_KEYS.with_borrow(|keys| keys.iter().all(Vec::is_empty)) {
+        return false;
+    }
+    let Some(window) = widget.and_then(|widget| Window::of(&widget)) else { return false };
+    // With Shift, a digit is another key.
+    let plain = WidgetExt::display(&window.window).translate_key(code, gdk::ModifierType::empty(), 0).map_or(key, |key| key.0);
+    let (key, plain, state) = (normal(key), normal(plain), only_modifiers(state));
+    let name = EXTENSION_KEYS.with_borrow(|keys| keys[window.private as usize].iter().find(|keys| (keys.0 == key || keys.0 == plain) && keys.1 == state).map(|keys| keys.2.clone()));
+    let Some((name, tab)) = name.zip(window.current().filter(|tab| tab.view() != 0)) else { return false };
+    unsafe { ffi::gb_extension_shortcut(tab.view(), engine::c(&name).as_ptr()) };
+    true
 }
 
 pub fn pause(paused: bool) {
@@ -295,7 +356,13 @@ pub fn add_to(window: &(impl IsA<gtk::Window> + IsA<gtk::Widget>)) {
     // Text fields and tabs have keys of their own, which come after those that the user chose. A page still gets those
     // that are not reserved.
     let first = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
-    first.connect_key_pressed(|controller, key, _, state| {
+    first.connect_key_released(|_, _, _, _| HELD.set(0));
+    first.connect_key_pressed(|controller, key, code, state| {
+        if find(key, state, |_| ()).is_none() && !PAUSED.get() && (HELD.get() == code && code != 0 || run_extension(controller.widget(), key, code, state)) {
+            // A key that stays down does it only once.
+            HELD.set(code);
+            return glib::Propagation::Stop;
+        }
         let Some((name, custom, reserved)) = find(key, state, |binding| (binding.action.name, binding.custom, binding.action.reserved)).filter(|_| !PAUSED.get()) else {
             return glib::Propagation::Proceed;
         };

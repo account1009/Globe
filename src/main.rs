@@ -4,6 +4,7 @@ mod app;
 mod dialogs;
 mod downloads;
 mod engine;
+mod extensions;
 mod ffi;
 mod glide;
 mod library;

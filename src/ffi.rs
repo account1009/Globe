@@ -38,6 +38,22 @@ pub struct GbFrame {
 
 type S = *const c_char;
 
+/// A window as extensions see it.
+#[repr(C)]
+pub struct GbWindow {
+    pub key: u64,
+    pub is_private: bool,
+    pub is_popup: bool,
+    pub focused: bool,
+    pub closing: bool,
+    pub state: i32,
+    pub width: i32,
+    pub height: i32,
+    pub views: *const u64,
+    pub n_views: usize,
+    pub current: i64,
+}
+
 unsafe extern "C" {
     /// Of glibc.
     pub fn malloc_trim(keep: usize) -> c_int;
@@ -47,6 +63,22 @@ unsafe extern "C" {
     pub fn gb_init(root: S, profile: S, dark: bool, event: extern "C" fn(*const GbEvent), frame: extern "C" fn(*const GbFrame)) -> c_int;
     pub fn gb_shutdown();
     pub fn gb_ui_started();
+    pub fn gb_report_window(window: *const GbWindow);
+    pub fn gb_window_request_done(request: u64, error: S, window: u64);
+    pub fn gb_set_shortcuts(shortcuts: S);
+    pub fn gb_install_extension(path: S);
+    pub fn gb_answer_extension(prompt: u64, installs: bool, accepted: bool);
+    pub fn gb_extension_pin(extension: S, pinned: bool);
+    pub fn gb_extension_options(view: u64, extension: S);
+    pub fn gb_extension_click(view: u64, extension: S);
+    pub fn gb_extension_shortcut(view: u64, shortcut: S);
+    pub fn gb_extension_menu(view: u64) -> *mut c_char;
+    pub fn gb_extension_button_menu(view: u64, extension: S) -> *mut c_char;
+    pub fn gb_extension_menu_click(view: u64, item: u64);
+    pub fn gb_view_set_pinned(view: u64, pinned: bool);
+    pub fn gb_popup_adopt(view: u64, private: bool, scale: f64);
+    pub fn gb_popup_shown(view: u64);
+    pub fn gb_popup_dismissed(view: u64);
     pub fn gb_set_mobile(mobile: bool);
     pub fn gb_set_proxy(address: S);
     pub fn gb_set_screen(width: i32, height: i32);

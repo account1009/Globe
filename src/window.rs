@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tiny_tabs};
+use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -16,6 +16,7 @@ pub struct Inner {
     pub private: bool,
     pub closing: Cell<bool>,
     pub tab_list: TabList,
+    pub extensions: extensions::Toolbar,
     tabs: adw::TabView,
     /// The tab that was selected last.
     shown: RefCell<std::rc::Weak<tab::Inner>>,
@@ -39,6 +40,21 @@ pub struct Inner {
     narrow: Cell<bool>,
     menu_tab: RefCell<Option<adw::TabPage>>,
     resizing: Cell<Option<glib::SourceId>>,
+    /// What the engine knows of the window, and whether it will hear of changes soon.
+    reported: RefCell<Option<Report>>,
+    reporting: Cell<bool>,
+}
+
+/// What extensions can see of a window.
+#[derive(PartialEq)]
+struct Report {
+    views: Vec<u64>,
+    pinned: usize,
+    current: i64,
+    state: i32,
+    size: (i32, i32),
+    focused: bool,
+    closing: bool,
 }
 
 #[derive(Clone)]
@@ -78,7 +94,7 @@ fn menu(sections: &[&[(&str, &str)]]) -> gio::Menu {
 fn menu_button() -> gtk::MenuButton {
     let main = menu(&[
         &[("_New Window", "app.new-window"), ("New _Incognito Window", "app.new-private-window"), ("Reopen Closed _Tab", "win.reopen-tab"), ("_Fullscreen", "win.fullscreen")],
-        &[("Histo_ry", "win.history"), ("_Downloads", "win.downloads")],
+        &[("Histo_ry", "win.history"), ("_Downloads", "win.downloads"), ("E_xtensions", "win.extensions")],
         &[("Pr_eferences", "app.preferences"), ("_Keyboard Shortcuts", "app.shortcuts"), ("_About Globe", "app.about")],
     ]);
     gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main Menu").menu_model(&main).build()
@@ -108,6 +124,9 @@ impl Window {
         start.append(&button("tab-new-symbolic", "New Tab", "win.new-tab"));
         let tab_list = TabList::new();
         start.append(&tab_list.button);
+        let extensions = extensions::Toolbar::new();
+        end.append(&extensions.root);
+        end.append(&extensions.lists[0]);
         end.append(&downloads_buttons[0]);
         end.append(&button("view-grid-symbolic", "View Open Tabs", "win.overview"));
         end.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
@@ -128,6 +147,7 @@ impl Window {
         bottom.append(&button("go-next-symbolic", "Forward", "win.forward"));
         bottom.append(&adw::TabButton::builder().view(&tabs).action_name("win.overview").tooltip_text("View Open Tabs").build());
         bottom.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
+        bottom.append(&extensions.lists[1]);
         bottom.append(&menu_buttons[1]);
         bottom.append(&downloads_buttons[1]);
         let bottom_buttons = gtk::Revealer::builder().child(&bottom).transition_type(gtk::RevealerTransitionType::SlideUp).visible(false).reveal_child(true).build();
@@ -188,9 +208,9 @@ impl Window {
         narrow.add_setter(&find_box, "spacing", Some(&3.to_value()));
 
         let this = Window(Rc::new(Inner {
-            window, toasts, private, closing: Cell::new(false), tab_list, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
+            window, toasts, private, closing: Cell::new(false), tab_list, extensions, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
             sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
-            narrow: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(),
+            narrow: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(), reported: Default::default(), reporting: Default::default(),
         }));
         for on in [true, false] {
             let change = this.weakly(move |window, ()| window.set_narrow(on));
@@ -284,6 +304,10 @@ impl Window {
         add("bookmarks", |w| w.sidebar.set_show_sidebar(!w.sidebar.shows_sidebar()));
         add("history", library::show_history);
         add("downloads", library::show_downloads);
+        add("extensions", |w| {
+            let tab = w.current().filter(Tab::is_start_page).unwrap_or_else(|| w.add_tab(None, true));
+            tab.load("about:extensions");
+        });
         add("menu", |w| {
             w.show_bars(true);
             w.menu_buttons[w.narrow.get() as usize].popup();
@@ -340,6 +364,7 @@ impl Window {
             glib::Propagation::Stop
         });
         let detached = self.weakly(|window, page: adw::TabPage| {
+            window.report_soon();
             if window.tabs.is_transferring_page() {
                 return;
             }
@@ -352,10 +377,15 @@ impl Window {
         self.tabs.connect_page_detached(move |_, page, _| detached(page.clone()));
         let emptied = self.weakly(|window, ()| if window.tabs.n_pages() == 0 && !window.tabs.is_transferring_page() {
             app::windows_will_close(&[]);
+            window.report(true);
             window.window.destroy();
             // GTK would only tell that the window is gone after the last reference to it, which the app has.
             app::window_closed(window);
         });
+        let reordered = self.weakly(|window, ()| window.report_soon());
+        self.tabs.connect_page_reordered(move |_, _, _| reordered(()));
+        let pinned = self.weakly(|window, ()| window.report_soon());
+        self.tabs.connect_n_pinned_pages_notify(move |_| pinned(()));
         self.tabs.connect_n_pages_notify(move |view| if view.n_pages() == 0 {
             emptied(());
         });
@@ -431,6 +461,12 @@ impl Window {
             window.close_all_tabs();
             glib::Propagation::Stop
         });
+        for property in ["is-active", "fullscreened", "maximized", "suspended", "default-width", "default-height"] {
+            let changed = self.weakly(|window, ()| window.report_soon());
+            self.window.connect_notify_local(Some(property), move |_, _| changed(()));
+        }
+        let shown = self.weakly(|window, ()| window.report_soon());
+        self.window.connect_map(move |_| shown(()));
         let fullscreen = self.weakly(|window, ()| {
             let on = window.window.is_fullscreen();
             window.header.set_show_start_title_buttons(!on && !window.narrow.get());
@@ -456,7 +492,7 @@ impl Window {
             let shown = window.toolbar.reveals_top_bars();
             let near = |height: i32| if shown { height.max(5) as f64 } else { 5.0 };
             let at_edge = if window.narrow.get() { y >= window.window.height() as f64 - near(window.toolbar.bottom_bar_height()) } else { y <= near(window.toolbar.top_bar_height()) };
-            let menu_open = window.menu_buttons.iter().chain(&window.downloads_buttons).chain([&window.tab_list.button]).any(|button| button.is_active());
+            let menu_open = window.menu_buttons.iter().chain(&window.downloads_buttons).chain([&window.tab_list.button]).any(|button| button.is_active()) || window.extensions.has_open_list() || extensions::has_popup();
             window.show_bars(at_edge || menu_open || window.location.is_busy() || window.find_bar.is_search_mode());
         });
         let motion = gtk::EventControllerMotion::new();
@@ -612,6 +648,89 @@ impl Window {
         }
         tab
     }
+    pub fn is_narrow(&self) -> bool {
+        self.narrow.get()
+    }
+    pub fn scale(&self) -> f64 {
+        self.window.surface().map_or(1.0, |surface| surface.scale())
+    }
+    /// Puts a tab in another place, which can be in another window.
+    pub fn move_tab(&self, tab: &Tab, to: &Window, index: i32) {
+        let page = self.tabs.page(&tab.root);
+        // The pinned tabs are always the first ones.
+        let pinned = to.tabs.n_pinned_pages();
+        if to != self {
+            self.tabs.transfer_page(&page, &to.tabs, if page.is_pinned() { index.min(pinned) } else { index.clamp(pinned, to.tabs.n_pages()) });
+        } else if page.is_pinned() {
+            self.tabs.reorder_page(&page, index.min(pinned - 1));
+        } else {
+            self.tabs.reorder_page(&page, index.clamp(pinned, self.tabs.n_pages() - 1));
+        }
+    }
+    pub fn pin_tab(&self, tab: &Tab, pinned: bool) {
+        self.tabs.set_page_pinned(&self.tabs.page(&tab.root), pinned);
+        self.report_soon();
+    }
+    /// Gives the window a size, unless it is zero, and a state as in a report.
+    pub fn arrange(&self, width: i32, height: i32, state: Option<u64>) {
+        if width > 0 || height > 0 {
+            let (old_width, old_height) = self.window.default_size();
+            self.window.set_default_size(if width > 0 { width } else { old_width }, if height > 0 { height } else { old_height });
+        }
+        match state {
+            Some(1) => self.window.minimize(),
+            Some(2) => self.window.maximize(),
+            Some(3) => self.window.fullscreen(),
+            Some(_) => {
+                self.window.unfullscreen();
+                self.window.unmaximize();
+                self.window.unminimize();
+            }
+            None => {}
+        }
+    }
+    /// The number that the engine knows the window by.
+    pub fn key(&self) -> u64 {
+        self.window.id() as u64
+    }
+    /// Tells the engine of the window once all of a change is made.
+    pub fn report_soon(&self) {
+        if !self.reporting.replace(true) {
+            let report = self.weakly(|window, ()| window.report(false));
+            glib::idle_add_local_once(move || report(()));
+        }
+    }
+    pub fn report(&self, closing: bool) {
+        self.reporting.set(false);
+        if !closing && (self.tabs.n_pages() == 0 || !self.window.is_mapped()) {
+            return;
+        }
+        let views: Vec<u64> = self.all_tabs().iter().map(|tab| tab.view()).collect();
+        let report = Report {
+            current: self.tabs.selected_page().map_or(-1, |page| self.tabs.page_position(&page) as i64),
+            state: if self.window.is_fullscreen() { 3 } else if self.window.is_maximized() { 2 } else if self.window.is_suspended() { 1 } else { 0 },
+            size: (self.window.width(), self.window.height()),
+            focused: self.window.is_active(), pinned: self.tabs.n_pinned_pages() as usize, views, closing,
+        };
+        if self.reported.borrow().as_ref().is_some_and(|before| *before == report || before.closing) {
+            return;
+        }
+        // The pinned tabs are always the first ones. Views that this window did not have before are told in any case.
+        let before = self.reported.take().map(|before| (before.views, before.pinned)).unwrap_or_default();
+        for (index, &view) in report.views.iter().enumerate().filter(|(_, view)| **view != 0) {
+            let pinned = index < report.pinned;
+            if before.0.iter().position(|before| *before == view).is_none_or(|index| (index < before.1) != pinned) {
+                unsafe { ffi::gb_view_set_pinned(view, pinned) };
+            }
+        }
+        let window = ffi::GbWindow {
+            key: self.key(), is_private: self.private, is_popup: false, focused: report.focused, closing, state: report.state,
+            width: report.size.0, height: report.size.1, views: report.views.as_ptr(), n_views: report.views.len(), current: report.current,
+        };
+        unsafe { ffi::gb_report_window(&window) };
+        self.reported.replace(Some(report));
+    }
+
     pub fn shortcuts_changed(&self) {
         self.location.forget_site_menu();
         if let Some(tab) = self.current() {
@@ -682,6 +801,7 @@ impl Window {
     }
 
     pub fn tab_changed(&self, tab: &Tab) {
+        self.report_soon();
         let page = self.tabs.page(&tab.root);
         page.set_title(&tab.display_title());
         page.set_tooltip(&glib::markup_escape_text(&tab.display_title()));
@@ -699,6 +819,8 @@ impl Window {
     }
 
     fn show_state(&self, tab: &Tab) {
+        self.extensions.update(self);
+        extensions::dismiss_popup_for_other(self, tab.view());
         let enable = |name: &str, on: bool| if let Some(action) = self.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
             action.set_enabled(on);
         };
@@ -718,6 +840,7 @@ impl Window {
     }
 
     fn selection_changed(&self) {
+        self.report_soon();
         let Some(tab) = self.current() else { return };
         let now = glib::real_time() / 1_000_000;
         for tab in self.shown.replace(Rc::downgrade(&tab.0)).upgrade().map(Tab).iter().chain([&tab]) {

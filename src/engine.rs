@@ -34,6 +34,8 @@ kinds! {
     FilePicker ColorPicker DatePicker WithdrawPicker Select CloseSelect ContextMenu Fullscreen Download DownloadRemoved DownloadPath
     SetClipboard ReadClipboard SetClipboardItem Notification NotificationClose Error InputMethod Validation
     SearchSuggestions Quit Settings Disconnected FrameRetired Discard
+    ExtensionIcon Extensions ExtensionShortcuts PopupOpen PopupResize PopupShow PopupClose ExtensionPrompt ExtensionPromptClose
+    ExtensionNotice ChooseExtension WindowRequest
 }
 
 pub const LOADING: i64 = 1;
@@ -51,6 +53,7 @@ pub const MENU_MEDIA: i64 = 16;
 pub const MENU_LINK: i64 = 32;
 pub const MENU_CAN_UNDO: i64 = 64;
 pub const MENU_CAN_REDO: i64 = 128;
+pub const MENU_EXTENSIONS: i64 = 256;
 
 #[derive(Debug)]
 pub struct Event {
@@ -102,7 +105,7 @@ extern "C" fn on_event(raw: *const GbEvent) {
     let raw = unsafe { &*raw };
     let kind = Kind::from_raw(raw.kind);
     let size = match kind {
-        Kind::Favicon => (raw.b * raw.c).max(0) as usize,
+        Kind::Favicon | Kind::ExtensionIcon => (raw.b * raw.c).max(0) as usize,
         Kind::SetClipboardItem => raw.a.max(0) as usize,
         _ => 0,
     };
@@ -205,7 +208,7 @@ pub fn c(text: &str) -> CString {
     CString::new(text.replace('\0', "")).unwrap()
 }
 
-fn take(text: *mut c_char) -> Option<String> {
+pub fn take(text: *mut c_char) -> Option<String> {
     let result = unsafe { owned(text) };
     if !text.is_null() {
         unsafe { ffi::gb_string_free(text) };

@@ -87,8 +87,18 @@ pub fn button() -> gtk::MenuButton {
     button
 }
 
+fn is_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("xpi"))
+}
+
 /// Opens a file, or the folder that it is in.
 pub fn open(path: &Path, widget: &impl IsA<gtk::Widget>, folder: bool) {
+    if !folder && is_extension(path) {
+        if let Some(popover) = widget.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+            popover.popdown();
+        }
+        return crate::extensions::install(path);
+    }
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
     let window = widget.root().and_downcast::<gtk::Window>();
     let widget = widget.clone().upcast::<gtk::Widget>();
@@ -125,6 +135,10 @@ pub fn update(event: Event) {
     let Some(window) = app::active_window() else { return };
     if before.is_none() && status == IN_PROGRESS {
         app::toast(&window.window, &format!("Downloading {name}"));
+    } else if before == Some(IN_PROGRESS) && status == COMPLETED && is_extension(&path) {
+        let toast = adw::Toast::builder().title(format!("Downloaded {name}")).use_markup(false).button_label("Install").priority(adw::ToastPriority::High).timeout(20).build();
+        toast.connect_button_clicked(move |_| crate::extensions::install(&path));
+        window.toasts.add_toast(toast);
     } else if before == Some(IN_PROGRESS) && status == COMPLETED {
         app::toast(&window.window, &format!("Downloaded {name}"));
     }

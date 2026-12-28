@@ -61,11 +61,23 @@ typedef enum {
     GB_EVENT_DISCONNECTED,
     GB_EVENT_FRAME_RETIRED,    /* the memory of the last frame is wanted back, as the page is out of sight */
     GB_EVENT_DISCARD,          /* the page was not seen for long: answer with gb_view_discard or gb_view_keep */
+    GB_EVENT_EXTENSION_ICON,   /* id, data/a/b/c: as for GB_EVENT_FAVICON. The next GB_EVENT_EXTENSIONS uses it */
+    GB_EVENT_EXTENSIONS,       /* s1 JSON: the buttons of the extensions, which name their icons by ID */
+    GB_EVENT_EXTENSION_SHORTCUTS, /* s1 shortcuts, one in each line, s2 those for private windows */
+    GB_EVENT_POPUP_OPEN,       /* view the page that it is for, id its own view, a/b size, s1 extension. Hidden until it is ready */
+    GB_EVENT_POPUP_RESIZE,     /* a/b size */
+    GB_EVENT_POPUP_SHOW,
+    GB_EVENT_POPUP_CLOSE,
+    GB_EVENT_EXTENSION_PROMPT, /* id, a whether it is to be installed, b signed, c an update, s1 title, s2 JSON texts */
+    GB_EVENT_EXTENSION_PROMPT_CLOSE, /* id */
+    GB_EVENT_EXTENSION_NOTICE, /* s1 title, s2 text */
+    GB_EVENT_CHOOSE_EXTENSION, /* the user wants to install one from a file */
+    GB_EVENT_WINDOW_REQUEST,   /* id, s1 JSON: what an extension wants done with tabs and windows */
 } GbEventKind;
 
 enum { GB_STATE_LOADING = 1, GB_STATE_BACK = 2, GB_STATE_FORWARD = 4, GB_STATE_CRASHED = 8, GB_STATE_AUDIO = 16, GB_STATE_MUTED = 32 };
 enum { GB_MENU_EDITABLE = 1, GB_MENU_IMAGE_COPY = 2, GB_MENU_INSPECT = 4, GB_MENU_IMAGE = 8, GB_MENU_MEDIA = 16, GB_MENU_LINK = 32,
-    GB_MENU_CAN_UNDO = 64, GB_MENU_CAN_REDO = 128 };
+    GB_MENU_CAN_UNDO = 64, GB_MENU_CAN_REDO = 128, GB_MENU_EXTENSIONS = 256 };
 
 typedef struct {
     int32_t kind;
@@ -125,6 +137,34 @@ void gb_view_keep(uint64_t view);
 /* Brings a discarded page back in a new view. If this returns false, its address has to be loaded instead. */
 bool gb_view_restore(uint64_t view, uint64_t discarded);
 void gb_forget_discarded(uint64_t discarded);
+/* Tells the engine of a window as it is now, for extensions. A tab without a page has 0 for its view. */
+typedef struct {
+    uint64_t key;
+    bool is_private, is_popup, focused, closing;
+    int32_t state; /* 0 normal, 1 minimized, 2 maximized, 3 fullscreen */
+    int32_t width, height;
+    const uint64_t* views;
+    size_t n_views;
+    int64_t current; /* the tab that is shown, or -1 */
+} GbWindow;
+void gb_report_window(const GbWindow*);
+void gb_window_request_done(uint64_t request, const char* error, uint64_t window); /* NULL, and 0, for none */
+/* The shortcuts that extensions cannot have, one in each line. */
+void gb_set_shortcuts(const char* shortcuts);
+void gb_install_extension(const char* path);
+void gb_answer_extension(uint64_t prompt, bool installs, bool accepted);
+void gb_extension_pin(const char* extension, bool pinned);
+void gb_extension_options(uint64_t view, const char* extension);
+void gb_extension_click(uint64_t view, const char* extension);
+void gb_extension_shortcut(uint64_t view, const char* shortcut);
+/* The items that extensions add to the last context menu, or to the menu of the button of one, as JSON. */
+char* gb_extension_menu(uint64_t view);
+char* gb_extension_button_menu(uint64_t view, const char* extension);
+void gb_extension_menu_click(uint64_t view, uint64_t item);
+void gb_view_set_pinned(uint64_t view, bool pinned);
+void gb_popup_adopt(uint64_t view, bool is_private, double scale);
+void gb_popup_shown(uint64_t view);
+void gb_popup_dismissed(uint64_t view); /* the view still has to be destroyed */
 /* Forgets the cookies and site data of private views, once the last private window is gone. */
 void gb_reset_private_session(void);
 void gb_view_refresh(uint64_t view); /* reports the state of an adopted view */
