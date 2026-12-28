@@ -19,6 +19,8 @@ pub struct Inner {
     pub flags: Cell<i64>,
     pub zoom: Cell<f64>,
     pub icon: RefCell<Option<gdk::Texture>>,
+    /// The icon is from an earlier visit, so the engine would not say that another website has none.
+    icon_is_old: Cell<bool>,
     /// When it was last on the screen, or opened, in seconds.
     pub last_shown: Cell<i64>,
     /// The dialog that the page waits for, which the page can take back.
@@ -103,7 +105,7 @@ impl Tab {
         let tab = Tab(Rc::new(Inner {
             root, page, private, is_popup, stack, crash, link,
             url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
-            icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
+            icon: Default::default(), icon_is_old: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
             closed: Default::default(), close_requested: Default::default(), waiting: Default::default(), bookmark: Default::default(), bookmarked_page: Default::default(), picture_due: Default::default(), failed: Default::default(),
         }));
         let weak = Rc::downgrade(&tab.0);
@@ -197,7 +199,7 @@ impl Tab {
             }
             self.page.attach(view);
         }
-        self.url.replace(url.to_owned());
+        self.set_url(url.to_owned());
         self.stack.set_visible_child_name("page");
         if !discarded.is_some_and(|discarded| discarded.restore(self.view())) {
             engine::load(self.view(), url);
@@ -209,8 +211,17 @@ impl Tab {
     pub fn load_later(&self, page: &store::Page) {
         self.url.replace(page.url.clone());
         self.title.replace(page.title.clone());
+        self.icon.replace(start_page::saved_icon(&page.url));
+        self.icon_is_old.set(true);
         self.waiting.replace(Some(Waiting { url: page.url.clone(), discarded: None }));
         self.stack.set_visible_child_name("page");
+    }
+    fn set_url(&self, url: String) {
+        if self.icon_is_old.get() && store::host(&url) != store::host(&self.url.borrow()) {
+            self.icon.take();
+            self.icon_is_old.set(false);
+        }
+        self.url.replace(url);
     }
 
     /// Loads a page that waited for the tab to be shown.
@@ -232,6 +243,7 @@ impl Tab {
         self.page.detach();
         self.waiting.replace(Some(Waiting { url: self.url.borrow().clone(), discarded: Some(discarded) }));
         self.flags.set(self.flags.get() & engine::MUTED);
+        self.icon_is_old.set(true);
         self.changed();
         app::trim_memory_soon();
     }
@@ -271,7 +283,7 @@ impl Tab {
                 self.zoom.set(event.x);
                 // Until something commits, a new page is blank, and the address that was asked for says more.
                 if event.text() != "about:blank" || self.url.borrow().is_empty() {
-                    self.url.replace(event.s1.unwrap_or_default());
+                    self.set_url(event.s1.unwrap_or_default());
                 }
                 self.title.replace(event.s2.unwrap_or_default());
                 self.changed();
@@ -285,6 +297,7 @@ impl Tab {
                     store::set_icon(&self.url.borrow(), &texture.save_to_png_bytes());
                 }
                 self.icon.replace(texture);
+                self.icon_is_old.set(false);
                 self.changed();
             }
             Kind::LoadFinish => {

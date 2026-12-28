@@ -382,9 +382,12 @@ fn add_bookmark(widget: &gtk::Button) {
     }
 }
 
+/// The icon that a website had when it was last visited.
+pub fn saved_icon(url: &str) -> Option<gdk::Texture> {
+    store::icon(&store::host(url)).and_then(|png| gdk::Texture::from_bytes(&glib::Bytes::from_owned(png)).ok())
+}
 pub fn icon(url: &str, size: i32) -> gtk::Image {
-    let icon = store::icon(&store::host(url)).and_then(|png| gdk::Texture::from_bytes(&glib::Bytes::from_owned(png)).ok());
-    let image = icon.map_or_else(|| gtk::Image::from_icon_name("globe-website-symbolic"), |icon| gtk::Image::from_paintable(Some(&icon)));
+    let image = saved_icon(url).map_or_else(|| gtk::Image::from_icon_name("globe-website-symbolic"), |icon| gtk::Image::from_paintable(Some(&icon)));
     image.set_pixel_size(size);
     image.set_halign(gtk::Align::Center);
     image
