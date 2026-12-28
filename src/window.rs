@@ -461,7 +461,7 @@ impl Window {
         motion.connect_motion(move |_, _, y| moved(y));
         self.window.add_controller(motion);
         // Scrolling down makes room for the page.
-        let scrolled = self.weakly(|window, down: bool| window.bottom_buttons.set_reveal_child(!down));
+        let scrolled = self.weakly(|window, down: bool| if window.narrow.get() { window.bottom_buttons.set_reveal_child(!down) });
         let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
         scroll.connect_scroll(move |_, _, dy| {
@@ -519,6 +519,7 @@ impl Window {
         self.header.set_show_start_title_buttons(title_buttons);
         self.header.set_show_end_title_buttons(title_buttons);
         self.bottom_buttons.set_visible(narrow);
+        self.bottom_buttons.set_reveal_child(true);
         self.location.set_narrow(narrow);
         if narrow { self.window.add_css_class("narrow") } else { self.window.remove_css_class("narrow") }
         if editing {
@@ -666,6 +667,7 @@ impl Window {
         let page = self.tabs.page(&tab.root);
         page.set_title(&tab.display_title());
         page.set_tooltip(&glib::markup_escape_text(&tab.display_title()));
+        let opens = tab.has(engine::LOADING) && !page.is_loading();
         page.set_loading(tab.has(engine::LOADING));
         // A tab that has shrunk to its icon needs to have one.
         let icon = tab.icon.borrow().clone().map(|icon| icon.upcast::<gio::Icon>());
@@ -676,6 +678,10 @@ impl Window {
         page.set_indicator_tooltip(if tab.has(engine::MUTED) { "Unmute" } else { "Mute" });
         if self.tabs.selected_page().as_ref() == Some(&page) {
             self.show_state(tab);
+            // Another page may be too short to bring them back by scrolling up.
+            if opens {
+                self.bottom_buttons.set_reveal_child(true);
+            }
         }
     }
 
@@ -708,6 +714,7 @@ impl Window {
             self.find_bar.set_search_mode(false);
         }
         self.location.leave();
+        self.bottom_buttons.set_reveal_child(true);
         tab.wake();
         self.show_state(&tab);
         if tab.view() != 0 {
