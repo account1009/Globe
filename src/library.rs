@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The sidebar with the bookmarks, and the dialogs with the history and the downloads.
-use crate::{app, downloads, engine, store::{self, Page}, window::Window, shortcuts};
+use crate::{app, downloads, engine, start_page, store::{self, Page}, window::Window, shortcuts};
 use adw::prelude::*;
 use gtk::glib;
 use std::{cell::RefCell, rc::Rc};
+
+/// Of the pages in the sidebar with the bookmarks.
+const PICTURE_WIDTH: i32 = 56;
 
 /// A stack with the list, and with what is there instead when it has no rows.
 fn list_stack(icon: &str, title: &str, empty: &str) -> (gtk::Stack, gtk::ListBox) {
@@ -94,13 +97,17 @@ impl Bookmarks {
 
     pub fn fill(&self, window: &Window) {
         let text = self.search.text().trim().to_lowercase();
-        let pages: Vec<Page> = store::bookmarks().into_iter().rev()
-            .filter(|page| format!("{} {}", page.title, page.url).to_lowercase().contains(&text)).collect();
+        let pages = matching_bookmarks(&text);
+        let mut pictures = Vec::new();
         show_rows(&self.stack, pages.len(), !text.is_empty());
         self.search.set_visible(!pages.is_empty() || !text.is_empty());
         self.list.remove_all();
         for page in pages {
             let row = row(&page);
+            let picture = adw::Bin::builder().child(&start_page::icon(&page.url, 16)).width_request(PICTURE_WIDTH).height_request(PICTURE_WIDTH * 5 / 8)
+                .valign(gtk::Align::Center).overflow(gtk::Overflow::Hidden).css_classes(["bookmark-picture"]).build();
+            row.add_prefix(&picture);
+            pictures.push((page.url.clone(), picture.downgrade()));
             let weak = window.downgrade();
             if self.edit.is_active() {
                 let (change, remove) = (flat_button("document-edit-symbolic", "Edit"), flat_button("user-trash-symbolic", "Remove"));
@@ -120,16 +127,35 @@ impl Bookmarks {
             }
             self.list.append(&row);
         }
+        start_page::load_pictures(pictures, PICTURE_WIDTH);
     }
 }
 
-fn bookmarks_changed() {
+/// The bookmarks with this in their name or address, in the order that they have everywhere.
+pub fn matching_bookmarks(text: &str) -> Vec<Page> {
+    store::bookmarks().into_iter().filter(|page| format!("{} {}", page.title, page.url).to_lowercase().contains(text)).collect()
+}
+
+/// Bookmarks a page that may not be open.
+pub fn add_bookmark(url: &str, title: &str) {
+    if !store::is_bookmarked(url) {
+        store::set_bookmark(url, Some(title));
+        if let Some(tab) = app::tab_with_page(url) {
+            tab.take_picture(url);
+        }
+    }
+    bookmarks_changed();
+}
+
+pub fn bookmarks_changed() {
+    start_page::refresh();
     for window in app::windows() {
         window.bookmarks_changed();
     }
 }
 
-/// The name and address of a bookmark, to be changed. A new one goes away again when that is cancelled.
+/// The name and address of a bookmark, to be changed. A new one goes away again when that is cancelled, and one without an
+/// address is only made here.
 pub fn edit_bookmark(window: &Window, page: Page, new: bool) {
     let name = adw::EntryRow::builder().title("Name").text(&page.title).activates_default(true).build();
     let address = adw::EntryRow::builder().title("Address").text(&page.url).activates_default(true).input_purpose(gtk::InputPurpose::Url).build();
@@ -137,11 +163,15 @@ pub fn edit_bookmark(window: &Window, page: Page, new: bool) {
     group.add(&name);
     group.add(&address);
     let dialog = adw::AlertDialog::builder().heading("Bookmark").extra_child(&group).default_response("save").close_response("cancel").build();
-    dialog.add_responses(&[("remove", "_Remove"), ("cancel", "_Cancel"), ("save", "_Save")]);
-    dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+    if !page.url.is_empty() {
+        dialog.add_response("remove", "_Remove");
+        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+    }
+    dialog.add_responses(&[("cancel", "_Cancel"), ("save", "_Save")]);
+    dialog.set_response_enabled("save", !page.url.is_empty());
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     address.connect_changed(glib::clone!(#[weak] dialog, move |address| dialog.set_response_enabled("save", engine::url_from_input(&address.text()).is_some())));
-    dialog.set_focus(Some(&name));
+    dialog.set_focus(Some(if page.url.is_empty() { &address } else { &name }));
     let url = page.url;
     dialog.connect_response(None, move |_, response| {
         match response {
@@ -150,6 +180,9 @@ pub fn edit_bookmark(window: &Window, page: Page, new: bool) {
             "save" => {
                 let changed = if address.text() == url { Some(url.clone()) } else { engine::url_from_input(&address.text()) };
                 let Some(changed) = changed else { return };
+                if url.is_empty() {
+                    return add_bookmark(&changed, name.text().trim());
+                }
                 store::change_bookmark(&url, Page { url: changed, title: name.text().trim().into() });
             }
             _ => return,
@@ -216,7 +249,7 @@ pub fn show_history(window: &Window) {
         title: "History", search: "Search history",
         icon: "document-open-recent-symbolic", none: "No History", empty: "The pages that you visit will appear here.",
         clear: ("Clear History?", "The addresses of the pages you visited will be forgotten. This cannot be undone."),
-        forget_since: store::forget_since,
+        forget_since: app::forget_history_since,
         rows: |window, dialog, text| store::search_history(text, 300).into_iter().map(|(page, time)| history_row(window, dialog, page, time)).collect(),
     });
 }
@@ -295,7 +328,7 @@ fn history_row(window: &Window, dialog: &adw::Dialog, page: Page, time: i64) -> 
     let remove = flat_button("user-trash-symbolic", "Remove");
     let url = page.url.clone();
     remove.connect_clicked(glib::clone!(#[weak] row, move |_| {
-        store::forget(&url);
+        app::forget_page(&url);
         remove_row(&row);
     }));
     row.add_suffix(&remove);

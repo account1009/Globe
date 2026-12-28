@@ -9,6 +9,7 @@ mod ffi;
 mod glide;
 mod library;
 mod location;
+mod menu;
 mod page_view;
 mod preferences;
 mod relay;

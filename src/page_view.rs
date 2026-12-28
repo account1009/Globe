@@ -365,6 +365,16 @@ impl PageView {
         frame.or_else(|| self.imp().preview.borrow().as_ref().map(|preview| (preview.clone(), preview.width(), preview.height())))
     }
 
+    /// The top of the page as a picture of this size at most.
+    pub fn picture(&self, width: f32, height: f32) -> Option<gdk::Texture> {
+        let (texture, shown_width, shown_height) = self.frame().filter(|(_, width, height)| *width > 0 && *height > 0)?;
+        let scale = width / shown_width as f32;
+        let snapshot = gtk::Snapshot::new();
+        snapshot.append_scaled_texture(&texture, gsk::ScalingFilter::Trilinear, &graphene::Rect::new(0.0, 0.0, texture.width() as f32 * scale, texture.height() as f32 * scale));
+        let painted = graphene::Rect::new(0.0, 0.0, width, (shown_height as f32 * scale).min(height).round());
+        Some(self.native()?.renderer()?.render_texture(snapshot.to_node()?, Some(&painted)))
+    }
+
     /// Replaces the last frame by a small picture of it, which is enough for the overview and until the page paints again.
     pub fn shrink_frame(&self) {
         let imp = self.imp();

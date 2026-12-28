@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The button with the open tabs of all windows, those that were closed recently, and a search in both.
-use crate::{app, engine, tab::Tab, window::Window, shortcuts};
+use crate::{app, engine, library, menu, start_page, store, tab::Tab, window::Window, shortcuts};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::RefCell, rc::Rc};
 
-/// How many closed tabs are listed.
-const CLOSED: usize = 8;
+/// How many closed tabs are listed, unless another number was chosen.
+pub const CLOSED: i64 = 25;
 
 struct List {
     search: gtk::SearchEntry,
     scroll: gtk::ScrolledWindow,
     /// Each with its heading.
-    open: (gtk::Label, gtk::ListBox),
-    closed: (gtk::Label, gtk::ListBox),
+    open: (gtk::Box, gtk::ListBox),
+    closed: (gtk::Box, gtk::ListBox),
     nothing: gtk::Label,
     popover: gtk::Popover,
     /// What a click on each row does.
@@ -29,10 +29,13 @@ pub struct TabList {
 impl TabList {
     pub fn new() -> Self {
         let section = |title: &str| {
-            let heading = gtk::Label::builder().label(title).xalign(0.0).css_classes(["heading"]).build();
+            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            heading.append(&gtk::Label::builder().label(title).xalign(0.0).hexpand(true).css_classes(["heading"]).build());
             (heading, gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build())
         };
         let (open, closed) = (section("Open Tabs"), section("Recently Closed"));
+        let clear = gtk::Button::builder().label("Clear").tooltip_text("Forget the Closed Tabs").valign(gtk::Align::Center).css_classes(["flat", "clear"]).build();
+        closed.0.append(&clear);
         let nothing = gtk::Label::builder().label("No Results").css_classes(["dim-label"]).margin_top(12).margin_bottom(18).build();
         let sections = gtk::Box::new(gtk::Orientation::Vertical, 0);
         for (heading, list) in [&open, &closed] {
@@ -49,6 +52,12 @@ impl TabList {
         let popover = gtk::Popover::builder().child(&content).has_arrow(false).halign(gtk::Align::Start).css_classes(["tab-list"]).build();
         let button = gtk::MenuButton::builder().icon_name("pan-down-symbolic").tooltip_text("Search Tabs").popover(&popover).build();
         let list = Rc::new(List { search, scroll, open, closed, nothing, popover, actions: Default::default() });
+        let weak = Rc::downgrade(&list);
+        clear.connect_clicked(move |_| if let Some(list) = weak.upgrade() {
+            // The button would take the focus with it, and that closes the popover.
+            list.search.grab_focus();
+            app::forget_all_closed();
+        });
         for rows in [&list.open.1, &list.closed.1] {
             let weak = Rc::downgrade(&list);
             rows.connect_row_activated(move |_, row| if let Some(list) = weak.upgrade() {
@@ -150,15 +159,56 @@ impl List {
         self.open.1.append(&row);
     }
 
+    /// The menu of a closed tab.
+    fn closed_menu(&self, row: &gtk::ListBoxRow, id: u64, page: &store::Page) -> gtk::MenuButton {
+        let (popover, search, row_, page) = (self.popover.downgrade(), self.search.downgrade(), row.downgrade(), page.clone());
+        menu::button(row, move || {
+            let Some(row) = row_.upgrade() else { return Vec::new() };
+            // Opening it takes it from the list, as a click on it does.
+            let open = start_page::ways_to_open(row.upcast_ref(), &page.url).into_iter().map(|(label, run)| {
+                let popover = popover.clone();
+                (label, Box::new(move || {
+                    run();
+                    app::forget_closed_tab(id);
+                    if let Some(popover) = popover.upgrade() {
+                        popover.popdown();
+                    }
+                }) as Box<dyn Fn()>)
+            }).collect();
+            let keep_open = { let search = search.clone(); move || if let Some(search) = search.upgrade() { search.grab_focus(); } };
+            let (copied, from) = (page.url.clone(), row.downgrade());
+            let mut keep: Vec<menu::Item> = Vec::new();
+            if !store::is_bookmarked(&page.url) {
+                let page = page.clone();
+                keep.push(("Add to _Bookmarks", Box::new(move || {
+                    library::add_bookmark(&page.url, &page.title);
+                })));
+            }
+            keep.push(("_Copy Address", Box::new(move || if let Some(row) = from.upgrade() { menu::copy(&row, &copied) })));
+            let (url, keep_open_too) = (page.url.clone(), keep_open.clone());
+            vec![open, keep, vec![
+                ("_Remove From List", Box::new(move || {
+                    keep_open();
+                    app::forget_closed_tab(id);
+                })),
+                ("_Delete From History", Box::new(move || {
+                    keep_open_too();
+                    app::forget_page(&url);
+                })),
+            ]]
+        })
+    }
+
     fn fill_closed(&self) {
         let Some(window) = Window::of(&self.popover) else { return };
         let (heading, list) = &self.closed;
         self.empty(list);
         // An incognito window does not show what others had open.
         let closed = if window.private { Vec::new() } else { app::closed_tabs() };
-        for closed in closed.into_iter().rev().filter(|closed| self.matches(&closed.page.title, &closed.page.url)).take(CLOSED) {
+        for closed in closed.into_iter().rev().filter(|closed| self.matches(&closed.page.title, &closed.page.url)).take(store::number("closed-tabs", CLOSED).max(1) as usize) {
             let title = if closed.page.title.is_empty() { engine::url_for_display(&closed.page.url) } else { closed.page.title.clone() };
             let row = row(&title, &closed.page.url, closed.icon.as_ref(), closed.time);
+            row.child().and_downcast::<gtk::Box>().expect("the row has a box").append(&self.closed_menu(&row, closed.id, &closed.page));
             let weak = window.downgrade();
             self.actions.borrow_mut().push((row.clone(), Rc::new(move || {
                 if let (Some(window), Some(page)) = (weak.upgrade(), app::take_closed(Some(closed.id))) {

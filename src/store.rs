@@ -77,6 +77,7 @@ fn open_history(path: &Path) -> rusqlite::Result<Connection> {
          CREATE INDEX IF NOT EXISTS pages_by_visit ON pages (last_visit DESC);
          CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, path BLOB NOT NULL,
              size INTEGER NOT NULL, status INTEGER NOT NULL, time INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS pictures (url TEXT PRIMARY KEY, png BLOB NOT NULL) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS icons (host TEXT PRIMARY KEY, png BLOB NOT NULL) WITHOUT ROWID;",
     )?;
     Ok(database)
@@ -138,6 +139,9 @@ pub fn search_url(query: &str) -> String {
 pub fn bookmarks() -> Vec<Page> {
     with(|store| store.bookmarks.clone())
 }
+pub fn has_bookmarks() -> bool {
+    with(|store| !store.bookmarks.is_empty())
+}
 pub fn is_bookmarked(url: &str) -> bool {
     with(|store| store.bookmarks.iter().any(|page| page.url == url))
 }
@@ -148,6 +152,10 @@ pub fn change_bookmark(url: &str, changed: Page) {
             store.bookmarks.retain(|page| page.url != changed.url);
         }
         if let Some(page) = store.bookmarks.iter_mut().find(|page| page.url == url) {
+            // The picture stays, unless it is of another website.
+            if host(url) == host(&changed.url) {
+                log(store.history.execute("UPDATE OR REPLACE pictures SET url = ?2 WHERE url = ?1", params![url, changed.url]));
+            }
             *page = changed;
         }
     });
@@ -162,11 +170,27 @@ pub fn set_bookmark(url: &str, title: Option<&str>) {
     });
     save_bookmarks();
 }
+/// Moves a bookmark to where another one is. Returns whether it did.
+pub fn move_bookmark(url: &str, to: &str) -> bool {
+    let moved = with(|store| {
+        let place = |url: &str| store.bookmarks.iter().position(|page| page.url == url);
+        let (Some(from), Some(to)) = (place(url), place(to)) else { return false };
+        let page = store.bookmarks.remove(from);
+        store.bookmarks.insert(to, page);
+        from != to
+    });
+    if moved {
+        save_bookmarks();
+    }
+    moved
+}
 fn save_bookmarks() {
     with(|store| {
         let list = store.bookmarks.iter().map(|page| json!({ "url": page.url, "title": page.title })).collect();
         write("bookmarks.json", &Value::Array(list));
     });
+    forget_unused_pictures();
+    forget_unused_icons();
 }
 
 fn log<T>(result: rusqlite::Result<T>) -> Option<T> {
@@ -231,10 +255,9 @@ pub fn suggest(text: &str, limit: usize) -> Vec<Page> {
     result
 }
 pub fn most_visited(limit: usize) -> Vec<Page> {
-    let mut sites = Vec::<Page>::new();
-    for (page, _) in query("SELECT url, title, visits FROM pages ORDER BY visits DESC, last_visit DESC LIMIT 200", []) {
-        let host = host(&page.url);
-        if !sites.iter().any(|other| self::host(&other.url) == host) {
+    let (mut sites, mut hosts) = (Vec::new(), HashSet::new());
+    for (page, _) in query("SELECT url, title, visits FROM pages ORDER BY visits DESC, last_visit DESC LIMIT 5000", []) {
+        if hosts.insert(host(&page.url)) {
             sites.push(page);
         }
         if sites.len() == limit {
@@ -247,10 +270,20 @@ pub fn forget(url: &str) {
     with(|store| log(store.history.execute("DELETE FROM pages WHERE url = ?1", [url])));
     forget_unused_icons();
 }
-/// Forgets the pages visited since a time, in seconds.
-pub fn forget_since(time: i64) {
+/// Forgets all pages of a website.
+pub fn forget_site(host: &str) {
+    let pages = query("SELECT url, title, visits FROM pages", []);
+    with(|store| for (page, _) in pages.iter().filter(|(page, _)| self::host(&page.url) == host) {
+        log(store.history.execute("DELETE FROM pages WHERE url = ?1", [&page.url]));
+    });
+    forget_unused_icons();
+}
+/// Forgets the pages visited since a time, in seconds. Returns their addresses.
+pub fn forget_since(time: i64) -> HashSet<String> {
+    let pages = query("SELECT url, title, visits FROM pages WHERE last_visit >= ?1", [time]).into_iter().map(|(page, _)| page.url).collect();
     with(|store| log(store.history.execute("DELETE FROM pages WHERE last_visit >= ?1", [time])));
     forget_unused_icons();
+    pages
 }
 
 /// Keeps the icon of a website for the start page, as long as the history has a page of it.
@@ -263,9 +296,34 @@ pub fn set_icon(url: &str, png: &[u8]) {
 pub fn icon(host: &str) -> Option<Vec<u8>> {
     with(|store| log(store.history.query_row("SELECT png FROM icons WHERE host = ?1", [host], |row| row.get(0)).optional())).flatten()
 }
-/// An icon says which website was visited, so it goes with the last page of it.
+/// What a bookmarked page looked like, for the start page.
+pub fn set_picture(url: &str, png: &[u8]) {
+    if is_bookmarked(url) {
+        with(|store| log(store.history.execute("INSERT OR REPLACE INTO pictures (url, png) VALUES (?1, ?2)", params![url, png])));
+    }
+}
+pub fn picture(url: &str) -> Option<Vec<u8>> {
+    with(|store| log(store.history.query_row("SELECT png FROM pictures WHERE url = ?1", [url], |row| row.get(0)).optional())).flatten()
+}
+pub fn forget_pictures() {
+    with(|store| log(store.history.execute("DELETE FROM pictures", [])));
+}
+fn forget_unused_pictures() {
+    with(|store| {
+        let run = || -> rusqlite::Result<()> {
+            let urls: Vec<String> = store.history.prepare("SELECT url FROM pictures")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            for url in urls.iter().filter(|url| !store.bookmarks.iter().any(|page| page.url == **url)) {
+                store.history.execute("DELETE FROM pictures WHERE url = ?1", [url])?;
+            }
+            Ok(())
+        };
+        log(run());
+    });
+}
+/// An icon says which website was visited, so it goes with the last page of it, unless there is a bookmark.
 fn forget_unused_icons() {
-    let visited: HashSet<String> = query("SELECT url, title, visits FROM pages", []).iter().map(|(page, _)| host(&page.url)).collect();
+    let visited: HashSet<String> = query("SELECT url, title, visits FROM pages", []).iter().map(|(page, _)| host(&page.url))
+        .chain(bookmarks().iter().map(|page| host(&page.url))).collect();
     with(|store| {
         let run = || -> rusqlite::Result<()> {
             let hosts: Vec<String> = store.history.prepare("SELECT host FROM icons")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;

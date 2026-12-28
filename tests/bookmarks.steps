@@ -1,0 +1,56 @@
+# Bookmarks on the start page: their menu, dragging, search, adding one that leads elsewhere, and what they looked like.
+wait 5
+key ctrl+d
+wait 1
+key Return
+wait 0.7
+key ctrl+l
+text 127.0.0.1:PORT/second.html
+key Return
+wait 2.5
+key ctrl+d
+wait 1
+key Return
+wait 0.7
+key ctrl+t
+wait 1.5
+click 400 260 0x111
+wait 0.8
+shot menu
+key Escape
+wait 0.5
+drag 360 240 180 240
+wait 1.2
+shot dragged
+key ctrl+alt+b
+wait 1.2
+shot sidebar
+key ctrl+alt+b
+wait 1
+click 960 148
+text globe
+wait 1
+shot search
+key Escape
+wait 0.8
+click 530 250
+wait 1.2
+text 127.0.0.1:PORT/moved
+key Return
+wait 1
+click 530 240
+wait 3.5
+key ctrl+t
+wait 1.2
+shot moved
+sh pkill -f "[s]erver.py PORT"; true
+key ctrl+l
+text 127.0.0.1:PORT/second.html
+key Return
+wait 1
+key ctrl+shift+r
+wait 3.5
+shot failed
+key ctrl+t
+wait 1.2
+shot pictures_kept

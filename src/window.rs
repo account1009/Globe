@@ -860,6 +860,8 @@ impl Window {
             unsafe { ffi::gb_active_view_changed(tab.view()) };
         }
         tab.focus();
+        // It is on the screen after this.
+        glib::idle_add_local_once(glib::clone!(#[strong] tab, move || tab.take_due_picture()));
     }
 
     pub fn show_find_result(&self, tab: &Tab, index: i64, total: i64) {
@@ -892,6 +894,7 @@ impl Window {
         if new {
             store::set_bookmark(&url, Some(&tab.display_title()));
             self.location.show_page(&tab);
+            tab.take_picture(&url);
         }
         if let Some(page) = store::bookmarks().into_iter().find(|page| page.url == url) {
             library::edit_bookmark(self, page, new);

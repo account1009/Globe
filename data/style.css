@@ -15,8 +15,9 @@ popover.tab-list > contents { padding: 6px; }
 popover.tab-list list { background: none; }
 popover.tab-list label.heading { padding: 6px 9px; }
 popover.tab-list row { padding: 6px 6px 6px 12px; border-radius: 9px; }
+popover.tab-list button.clear { padding: 2px 9px; min-height: 24px; font-weight: normal; }
 popover.tab-list row button { opacity: 0; }
-popover.tab-list row:hover button, popover.tab-list row:focus-within button { opacity: 1; }
+.narrow popover.tab-list row button, popover.tab-list row:hover button, popover.tab-list row:focus-within button, popover.tab-list row button:checked { opacity: 1; }
 /* As much space above the tabs as above the address, and below them. The bars have 3px of it themselves. */
 tabbar tabbox { padding-top: 3px; padding-bottom: 3px; min-height: 32px; }
 /* Fading from one tab to the other would draw the bar ten times for each switch. */
@@ -30,9 +31,20 @@ popover.tab-card > contents { padding: 0; border: 1px solid alpha(currentColor, 
 popover.tab-card > contents > box { border-radius: 11px; }
 .link-status { padding: 4px 10px; border-radius: 0 9px 0 0; font-size: smaller; }
 button.site { padding: 18px 12px; }
+button.site.bookmark { padding: 0; }
+button.site.bookmark .picture { border-radius: 12px 12px 0 0; background-color: alpha(currentColor, .06); }
+button.site.bookmark .name { font-weight: normal; padding: 6px 9px; }
+.bookmark-picture { border-radius: 6px; background-color: alpha(currentColor, .06); }
+button.site.add { color: alpha(currentColor, .6); }
+.tile menubutton { margin: 4px; }
+.tile menubutton > button { min-width: 26px; min-height: 26px; padding: 0; opacity: 0; color: var(--popover-fg-color); background-color: var(--popover-bg-color); }
+.narrow .tile menubutton > button, .tile:hover menubutton > button, .tile menubutton > button:checked, .tile menubutton > button:focus-visible { opacity: 1; }
 .site-icon { padding: 8px; border-radius: 24px; background-color: alpha(currentColor, .08); }
 page { background-color: var(--view-bg-color); }
 .start-page:focus { outline: none; }
+.has-background label.title-2 { color: white; text-shadow: 0 1px 4px rgb(0 0 0 / 80%); }
+.has-background button.site, .has-background button.pill, .has-background button.customize { color: var(--popover-fg-color); background-color: var(--popover-bg-color); }
+.has-background searchentry, .has-background entry { color: var(--popover-fg-color); background-color: var(--popover-bg-color); }
 
 window.incognito { --incognito: #e6effb; --incognito-inactive: #edf2f8; }
 window.incognito.dark { --incognito: #232e47; --incognito-inactive: #1d2536; }

@@ -1,0 +1,39 @@
+# A page that is deleted from the history also goes from the closed tabs, and so do all of a time that is cleared.
+wait 4
+key ctrl+q
+wait 1.5
+start http://127.0.0.1:PORT/index.html http://127.0.0.1:PORT/second.html http://127.0.0.1:PORT/theme.html http://127.0.0.1:PORT/select.html
+wait 5
+key ctrl+w
+wait 0.7
+key ctrl+w
+wait 0.7
+key ctrl+h
+wait 1.2
+text theme
+wait 0.8
+click 826 204
+wait 0.7
+shot theme_deleted
+click 1000 760
+key Escape
+wait 0.5
+key Escape
+wait 0.8
+click 143 22
+wait 1
+shot without_theme
+key Escape
+wait 0.6
+key ctrl+h
+wait 1.2
+click 345 102
+wait 1
+key alt+l
+wait 1
+shot cleared
+key Escape
+wait 0.8
+click 143 22
+wait 1
+shot none

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The application: it starts the engine, and hands the engine's events to the tabs and windows.
-use crate::{APP_ID, dialogs, downloads, engine::{self, Event, Kind}, extensions, ffi, preferences, shortcuts, store, tab::Tab, window::Window};
+use crate::{APP_ID, dialogs, downloads, engine::{self, Event, Kind}, extensions, ffi, preferences, shortcuts, start_page, store, tab::Tab, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, path::PathBuf};
@@ -323,6 +323,9 @@ pub fn tab_with_root(root: &gtk::Widget) -> Option<Tab> {
 pub fn tab_with_view(view: u64) -> Option<Tab> {
     TABS.with_borrow(|tabs| tabs.iter().find(|tab| view != 0 && tab.view() == view).cloned())
 }
+pub fn tab_with_page(url: &str) -> Option<Tab> {
+    TABS.with_borrow(|tabs| tabs.iter().find(|tab| !tab.private && *tab.url.borrow() == url).cloned())
+}
 /// The oldest one is the first.
 pub fn closed_tabs() -> Vec<ClosedTab> {
     CLOSED.with_borrow(Clone::clone)
@@ -333,6 +336,34 @@ pub fn take_closed(id: Option<u64>) -> Option<store::Page> {
         Some(id) => closed.iter().position(|closed| closed.id == id).map(|index| closed.remove(index)),
         None => closed.pop(),
     }).map(|closed| closed.page)
+}
+fn forget_closed(goes: impl Fn(&ClosedTab) -> bool) {
+    CLOSED.with_borrow_mut(|closed| closed.retain(|closed| !goes(closed)));
+    windows().iter().for_each(|window| window.tab_list.closed_changed());
+}
+pub fn forget_closed_tab(id: u64) {
+    forget_closed(|closed| closed.id == id);
+}
+pub fn forget_all_closed() {
+    forget_closed(|_| true);
+}
+/// What goes from the history also goes from the closed tabs, which would still tell of it.
+pub fn forget_page(url: &str) {
+    store::forget(url);
+    forget_closed(|closed| closed.page.url == url);
+    start_page::refresh();
+}
+pub fn forget_site(host: &str) {
+    store::forget_site(host);
+    forget_closed(|closed| store::host(&closed.page.url) == host);
+    start_page::refresh();
+}
+/// Forgets the pages visited since a time, in seconds.
+pub fn forget_history_since(time: i64) {
+    // One may have been closed before, and its page visited again since.
+    let pages = store::forget_since(time);
+    forget_closed(|closed| closed.time >= time || pages.contains(&closed.page.url));
+    start_page::refresh();
 }
 /// The one that was seen last is the first.
 pub fn recent_tabs(private: bool) -> Vec<Tab> {
@@ -495,9 +526,15 @@ fn handle(event: Event) {
         return;
     };
     match event.kind {
-        Kind::Visit if !tab.private => store::visit(event.text(), event.s2.as_deref().unwrap_or("")),
+        Kind::Visit => {
+            let title = event.s2.as_deref().unwrap_or("");
+            tab.visited(event.text(), title);
+            if !tab.private {
+                store::visit(event.text(), title);
+            }
+        }
         Kind::VisitTitle if !tab.private => store::retitle(event.text(), event.s2.as_deref().unwrap_or("")),
-        Kind::Visit | Kind::VisitTitle => {}
+        Kind::VisitTitle => {}
         Kind::Close | Kind::Activate | Kind::Fullscreen | Kind::FindResult | Kind::Discard => {
             let Some(window) = Window::of(&tab.root) else { return };
             match event.kind {

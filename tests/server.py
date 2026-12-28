@@ -19,6 +19,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if self.headers.get('Authorization') != 'Basic dXNlcjpwYXNz':
                 return self.reply(b'denied', code=401, extra={'WWW-Authenticate': 'Basic realm="test"'})
             print('page: signed in', flush=True); return self.reply(b'<title>Signed In</title>signed in', 'text/html')
+        if path == '/moved': return self.reply(b'', code=302, extra={'Location': '/second.html'})
         super().do_GET()
     def reply(self, body, kind='text/plain', code=200, extra={}):
         self.send_response(code)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The preferences. Those that concern pages are passed on to the engine.
-use crate::{app, engine, ffi, relay, shortcut_editor, store, window::Window};
+use crate::{app, engine, ffi, relay, shortcut_editor, start_page, store, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{Value, json};
@@ -356,7 +356,7 @@ fn proxy_group(dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
 
 fn new_tab_rows(group: &adw::PreferencesGroup) {
     let current = new_tab_page();
-    let choice = adw::ComboRow::builder().title("New Tab Page").model(&gtk::StringList::new(&["Most Visited Sites", "Website"])).selected(current.is_some() as u32).build();
+    let choice = adw::ComboRow::builder().title("New Tab Page").model(&gtk::StringList::new(&["Start Page", "Website"])).selected(current.is_some() as u32).build();
     let address = adw::EntryRow::builder().title("Address of the Website").show_apply_button(true).input_purpose(gtk::InputPurpose::Url)
         .text(current.as_deref().unwrap_or("")).visible(current.is_some()).build();
     // As with the DNS server, an address that is not finished changes nothing.
@@ -379,6 +379,10 @@ fn new_tab_rows(group: &adw::PreferencesGroup) {
     address.connect_apply(move |_| apply());
     group.add(&choice);
     group.add(&address);
+    let customize = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text("Customize").valign(gtk::Align::Center).css_classes(["flat"]).visible(current.is_none()).build();
+    customize.connect_clicked(|button| if let Some(window) = Window::of(button) { start_page::show_options(&window) });
+    choice.connect_selected_notify(glib::clone!(#[weak] customize, move |choice| customize.set_visible(choice.selected() == 0)));
+    choice.add_suffix(&customize);
 }
 
 fn version_row() -> adw::ComboRow {

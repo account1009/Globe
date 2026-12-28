@@ -5,6 +5,9 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
+/// Pages often change right after they have loaded.
+const PICTURE_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
 pub struct Inner {
     pub root: gtk::Overlay,
     pub page: PageView,
@@ -30,6 +33,12 @@ pub struct Inner {
     link: gtk::Label,
     /// A page that only loads once the tab is shown.
     waiting: RefCell<Option<Waiting>>,
+    /// The bookmark that is being opened, whose website may lead to another address.
+    bookmark: RefCell<Option<String>>,
+    /// The bookmark whose page has loaded, and has to be seen for a picture of it.
+    picture_due: RefCell<Option<String>>,
+    /// The engine shows why it could not load the page.
+    failed: Cell<bool>,
 }
 
 struct Waiting {
@@ -93,7 +102,7 @@ impl Tab {
             root, page, private, is_popup, stack, crash, link,
             url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
             icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
-            closed: Default::default(), close_requested: Default::default(), waiting: Default::default(),
+            closed: Default::default(), close_requested: Default::default(), waiting: Default::default(), bookmark: Default::default(), picture_due: Default::default(), failed: Default::default(),
         }));
         let weak = Rc::downgrade(&tab.0);
         tab.page.connect_shortcut(move |key, state| {
@@ -145,8 +154,36 @@ impl Tab {
         self.open(url, None);
     }
 
+    /// The engine gives a page that it could not load a title for the tab, but none for the history.
+    pub fn visited(&self, url: &str, title: &str) {
+        let shown = self.title.borrow();
+        self.failed.set(title.is_empty() && !shown.is_empty() && *shown != url);
+    }
+
+    /// Keeps what the page looks like for the start page, if it is a bookmark.
+    pub fn take_picture(&self, bookmark: &str) {
+        if !self.private && !self.is_popup && !self.failed.get() && store::flag("bookmark-pictures", true) && store::is_bookmarked(bookmark)
+            && let Some(picture) = self.page.picture(start_page::PICTURE.0, start_page::PICTURE.1) {
+            store::set_picture(bookmark, &picture.save_to_png_bytes());
+        }
+    }
+    /// Takes the picture that is due since the page has loaded, once the tab is on the screen.
+    pub fn take_due_picture(&self) {
+        if self.view() == 0 || !self.page.is_mapped() {
+            return;
+        }
+        let Some(bookmark) = self.picture_due.take() else { return };
+        let (weak, view, url) = (Rc::downgrade(&self.0), self.view(), self.url.borrow().clone());
+        glib::timeout_add_local_once(PICTURE_WAIT, move || if let Some(tab) = weak.upgrade().map(Tab)
+            && tab.view() == view && *tab.url.borrow() == url && tab.page.is_mapped() && !tab.crash.is_visible() {
+            tab.take_picture(&bookmark);
+        });
+    }
+
     fn open(&self, url: &str, discarded: Option<engine::Discarded>) {
         self.waiting.take();
+        self.picture_due.take();
+        self.bookmark.replace(store::is_bookmarked(url).then(|| url.to_owned()));
         if self.view() == 0 {
             let view = unsafe { ffi::gb_view_new(self.private, self.page.scale(), 0) };
             if view == 0 {
@@ -248,6 +285,11 @@ impl Tab {
             Kind::LoadFinish => {
                 app::save_session_soon();
                 app::trim_memory_soon();
+                if event.text() != "about:blank" {
+                    let bookmark = self.bookmark.take().unwrap_or_else(|| self.url.borrow().clone());
+                    self.picture_due.replace((!self.private && store::is_bookmarked(&bookmark)).then_some(bookmark));
+                    self.take_due_picture();
+                }
             }
             Kind::LinkHover => {
                 self.link.set_visible(event.s1.is_some());
