@@ -8,6 +8,13 @@ const WIDTH: i32 = 280;
 const PREVIEW_HEIGHT: f32 = 158.0;
 /// The pointer crosses the space between two tabs in this time, and the card stays.
 const LINGER: Duration = Duration::from_millis(100);
+/// Between the tab and the card.
+const GAP: i32 = 5;
+
+/// How long the pointer has to be on a tab before the card appears. Tabs that are only an icon need it sooner. As in Chrome.
+fn delay(width: f32) -> Duration {
+    Duration::from_millis(400 + (1000.0 * ((width - 40.0) / 190.0).clamp(0.0, 1.0)) as u64)
+}
 
 struct Inner {
     popover: gtk::Popover,
@@ -17,6 +24,8 @@ struct Inner {
     /// The tab that it is shown for.
     of: RefCell<glib::WeakRef<gtk::Widget>>,
     hiding: Cell<Option<glib::SourceId>>,
+    /// The tab under the pointer, while the card does not show yet.
+    waiting: RefCell<Option<(glib::WeakRef<gtk::Widget>, glib::SourceId)>>,
     /// The menu of a tab is open, and would be behind it.
     menu_open: Cell<bool>,
 }
@@ -38,9 +47,10 @@ impl TabCard {
         content.append(&preview);
         let popover = gtk::Popover::builder().child(&content).autohide(false).has_arrow(false).position(gtk::PositionType::Bottom)
             .halign(gtk::Align::Start).can_focus(false).can_target(false).css_classes(["tab-card"]).build();
+        popover.set_offset(0, GAP);
         popover.set_parent(bar);
         bar.connect_destroy(glib::clone!(#[weak] popover, move |_| popover.unparent()));
-        let card = Self(Rc::new(Inner { popover, title, site, preview, of: Default::default(), hiding: Default::default(), menu_open: Default::default() }));
+        let card = Self(Rc::new(Inner { popover, title, site, preview, of: Default::default(), hiding: Default::default(), waiting: Default::default(), menu_open: Default::default() }));
 
         let click = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
         click.connect_pressed({ let weak = Rc::downgrade(&card.0); move |_, _, _, _| if let Some(inner) = weak.upgrade() { TabCard(inner).hide() } });
@@ -68,7 +78,7 @@ impl TabCard {
         card
     }
 
-    /// Shows it whenever the pointer is on this tab, in place of the tooltip.
+    /// Shows it when the pointer stays on this tab, in place of the tooltip. Once it shows, it follows the pointer at once.
     pub fn watch(&self, tab: &gtk::Widget) {
         tab.set_has_tooltip(false);
         tab.connect_has_tooltip_notify(|tab| if tab.has_tooltip() { tab.set_has_tooltip(false) });
@@ -77,13 +87,43 @@ impl TabCard {
             let (now, changed) = (tab.state_flags(), tab.state_flags() ^ before);
             let shown = card.0.of.borrow().upgrade().as_ref() == Some(tab);
             if changed.contains(gtk::StateFlags::PRELIGHT) {
-                if now.contains(gtk::StateFlags::PRELIGHT) { card.show(tab) } else if shown { card.hide_soon() }
+                if now.contains(gtk::StateFlags::PRELIGHT) {
+                    if card.0.of.borrow().upgrade().is_some() { card.show(tab) } else { card.show_later(tab) }
+                } else if shown {
+                    card.hide_soon();
+                } else if card.0.waiting.borrow().as_ref().is_some_and(|(of, _)| of.upgrade().as_ref() == Some(tab)) {
+                    card.stop_waiting();
+                }
             } else if changed.contains(gtk::StateFlags::SELECTED) && shown {
                 card.show(tab);
             }
         });
         let card = self.clone();
-        tab.connect_unmap(move |tab| if card.0.of.borrow().upgrade().as_ref() == Some(tab) { card.hide() });
+        tab.connect_unmap(move |tab| {
+            let is = |of: &glib::WeakRef<gtk::Widget>| of.upgrade().as_ref() == Some(tab);
+            let concerned = is(&card.0.of.borrow()) || card.0.waiting.borrow().as_ref().is_some_and(|(of, _)| is(of));
+            if concerned {
+                card.hide();
+            }
+        });
+    }
+
+    fn show_later(&self, tab: &gtk::Widget) {
+        self.stop_waiting();
+        let (weak, of) = (Rc::downgrade(&self.0), tab.downgrade());
+        let source = glib::timeout_add_local_once(delay(tab.width() as f32), move || if let Some(inner) = weak.upgrade() {
+            // It has run, and can't be removed any more.
+            let waited = inner.waiting.take();
+            if let Some(tab) = waited.and_then(|(of, _)| of.upgrade()) {
+                TabCard(inner).show(&tab);
+            }
+        });
+        self.0.waiting.replace(Some((of, source)));
+    }
+    fn stop_waiting(&self) {
+        if let Some((_, source)) = self.0.waiting.take() {
+            source.remove();
+        }
     }
 
     fn show(&self, widget: &gtk::Widget) {
@@ -119,6 +159,7 @@ impl TabCard {
     }
     fn hide(&self) {
         self.stay();
+        self.stop_waiting();
         self.0.of.take();
         self.0.popover.popdown();
         // The page needs its buffer back to paint again.
