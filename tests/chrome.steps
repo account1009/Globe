@@ -2,7 +2,7 @@
 wait 4.5
 key ctrl+comma
 wait 1.2
-click 600 670
+click 600 168
 wait 0.6
 key Down
 key Return
@@ -44,7 +44,7 @@ key F11
 wait 1
 key ctrl+comma
 wait 1.2
-click 600 670
+click 600 168
 wait 0.6
 key Up
 key Return

@@ -205,6 +205,18 @@ fn theme_row(title: &str, names: [&str; 3], key: &'static str) -> adw::ComboRow 
     row
 }
 
+/// Whether windows look like those of GNOME, or have the tabs, sizes and colors of Chrome.
+fn style_row() -> adw::ComboRow {
+    let chrome = store::text("layout").as_deref() == Some("chrome");
+    let row = adw::ComboRow::builder().title("Application Style").subtitle("How tabs, the toolbar and the address look")
+        .model(&gtk::StringList::new(&["GNOME", "Chrome"])).selected(chrome as u32).build();
+    row.connect_selected_notify(|row| {
+        store::set("layout", if row.selected() == 1 { "chrome" } else { "gnome" });
+        app::windows().iter().for_each(Window::lay_out);
+    });
+    row
+}
+
 fn appearance_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder().title("Appearance").build();
     group.add(&theme_row("Theme", ["Follow System", "Light", "Dark"], "interfaceTheme"));
@@ -216,12 +228,6 @@ fn appearance_group() -> adw::PreferencesGroup {
         darken_websites(websites_dark());
     });
     group.add(&darken);
-    let layout = adw::ComboRow::builder().title("Tabs and Toolbar").model(&gtk::StringList::new(&["Globe", "Chrome"])).selected((store::text("layout").as_deref() == Some("chrome")) as u32).build();
-    layout.connect_selected_notify(|row| {
-        store::set("layout", if row.selected() == 1 { "chrome" } else { "globe" });
-        app::windows().iter().for_each(Window::lay_out);
-    });
-    group.add(&layout);
     group
 }
 
@@ -439,6 +445,7 @@ fn switch(title: &str, subtitle: &str, key: &'static str, default: bool) -> adw:
 
 pub fn show(window: &Window) {
     let general = adw::PreferencesGroup::builder().title("General").build();
+    general.add(&style_row());
     let names: Vec<_> = store::SEARCH_ENGINES.iter().map(|engine| engine.name).collect();
     let current = store::SEARCH_ENGINES.iter().position(|engine| engine.name == store::search_engine().name).unwrap_or(0);
     let search = adw::ComboRow::builder().title("Search Engine").model(&gtk::StringList::new(&names)).selected(current as u32).build();
