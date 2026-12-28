@@ -27,7 +27,8 @@ pub struct Inner {
     site_menu_for: Cell<Option<(bool, bool, bool)>>,
     site_menu_button: gtk::MenuButton,
     zoom: gtk::Button,
-    reload: gtk::Button,
+    pub reload: gtk::Button,
+    row: gtk::Box,
     progress: gtk::ProgressBar,
     entry: gtk::Entry,
     popover: gtk::Popover,
@@ -133,7 +134,7 @@ impl Location {
         root.add_named(&display, Some("display"));
         root.add_named(&entry, Some("edit"));
         let this = Location(Rc::new(Inner {
-            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, zoom, reload, progress, entry, popover, list, private,
+            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, zoom, reload, row, progress, entry, popover, list, private,
             suggestions: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
             updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
         }));
@@ -239,6 +240,15 @@ impl Location {
         self.editing.get()
     }
     /// In narrow windows the address bar is at the bottom, and there is only space above it.
+    /// Takes the button for reloading back, after it was somewhere else.
+    pub fn take_reload(&self) {
+        self.row.append(&self.reload);
+    }
+    /// Gives it away.
+    pub fn give_reload(&self) {
+        self.row.remove(&self.reload);
+    }
+
     pub fn set_narrow(&self, narrow: bool) {
         self.popover.set_position(if narrow { gtk::PositionType::Top } else { gtk::PositionType::Bottom });
     }

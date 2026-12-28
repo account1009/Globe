@@ -216,6 +216,12 @@ fn appearance_group() -> adw::PreferencesGroup {
         darken_websites(websites_dark());
     });
     group.add(&darken);
+    let layout = adw::ComboRow::builder().title("Tabs and Toolbar").model(&gtk::StringList::new(&["Globe", "Chrome"])).selected((store::text("layout").as_deref() == Some("chrome")) as u32).build();
+    layout.connect_selected_notify(|row| {
+        store::set("layout", if row.selected() == 1 { "chrome" } else { "globe" });
+        app::windows().iter().for_each(Window::lay_out);
+    });
+    group.add(&layout);
     group
 }
 

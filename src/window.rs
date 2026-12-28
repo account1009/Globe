@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tiny_tabs};
+use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -38,6 +38,17 @@ pub struct Inner {
     menu_buttons: [gtk::MenuButton; 2],
     downloads_buttons: [gtk::MenuButton; 2],
     narrow: Cell<bool>,
+    /// The tabs and the button for a new one, which are in the strip or in places of their own.
+    bar: adw::TabBar,
+    bar_place: adw::Bin,
+    new_tab: gtk::Button,
+    strip: TabStrip,
+    chip: gtk::Label,
+    address_clamp: adw::Clamp,
+    address_place: gtk::Box,
+    /// Whether the window is laid out like that of Chrome, and whether the button for reloading is where that has it.
+    like_chrome: Cell<bool>,
+    reload_moved: Cell<bool>,
     menu_tab: RefCell<Option<adw::TabPage>>,
     resizing: Cell<Option<glib::SourceId>>,
     /// What the engine knows of the window, and whether it will hear of changes soon.
@@ -124,7 +135,8 @@ impl Window {
         let (start, end) = (row(), row());
         start.append(&button("go-previous-symbolic", "Back", "win.back"));
         start.append(&button("go-next-symbolic", "Forward", "win.forward"));
-        start.append(&button("tab-new-symbolic", "New Tab", "win.new-tab"));
+        let new_tab = button("tab-new-symbolic", "New Tab", "win.new-tab");
+        start.append(&new_tab);
         let tab_list = TabList::new();
         start.append(&tab_list.button);
         let extensions = extensions::Toolbar::new();
@@ -133,6 +145,9 @@ impl Window {
         end.append(&downloads_buttons[0]);
         end.append(&button("view-grid-symbolic", "View Open Tabs", "win.overview"));
         end.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
+        // The other layout has a picture in the header bar for this.
+        let chip = gtk::Label::builder().label("Incognito").valign(gtk::Align::Center).visible(false).css_classes(["incognito-chip"]).build();
+        end.append(&chip);
         end.append(&menu_buttons[0]);
         let restore = button("view-restore-symbolic", "Exit Fullscreen", "win.fullscreen");
         restore.set_visible(false);
@@ -140,7 +155,9 @@ impl Window {
         header.pack_end(&restore);
         header.pack_end(&end);
         let clamp = adw::Clamp::builder().maximum_size(860).tightening_threshold(560).hexpand(true).child(&location.root).build();
-        header.set_title_widget(Some(&clamp));
+        let address_place = gtk::Box::builder().hexpand(true).build();
+        address_place.append(&clamp);
+        header.set_title_widget(Some(&address_place));
         let header_places = [adw::Bin::new(), adw::Bin::new()];
         header_places[0].set_child(Some(&header));
         header_places[1].set_visible(false);
@@ -171,8 +188,11 @@ impl Window {
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&tabs));
         let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::RaisedBorder).bottom_bar_style(adw::ToolbarStyle::RaisedBorder).build();
+        let strip = TabStrip::new(&tabs);
+        let bar_place = adw::Bin::builder().child(&bar).build();
+        toolbar.add_top_bar(&strip.root);
         toolbar.add_top_bar(&header_places[0]);
-        toolbar.add_top_bar(&bar);
+        toolbar.add_top_bar(&bar_place);
         toolbar.add_top_bar(&find_bar);
         toolbar.add_bottom_bar(&header_places[1]);
         toolbar.add_bottom_bar(&bottom_buttons);
@@ -213,7 +233,7 @@ impl Window {
         let this = Window(Rc::new(Inner {
             window, toasts, private, closing: Cell::new(false), tab_list, extensions, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
             sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
-            narrow: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(), reported: Default::default(), reporting: Default::default(),
+            narrow: Cell::new(false), bar, bar_place, new_tab, strip, chip, address_clamp: clamp, address_place, like_chrome: Cell::new(false), reload_moved: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(), reported: Default::default(), reporting: Default::default(),
         }));
         for on in [true, false] {
             let change = this.weakly(move |window, ()| window.set_narrow(on));
@@ -225,6 +245,7 @@ impl Window {
         this.connect_tabs();
         this.connect_find();
         this.connect_window();
+        this.lay_out();
         this
     }
 
@@ -473,8 +494,7 @@ impl Window {
         self.window.connect_map(move |_| shown(()));
         let fullscreen = self.weakly(|window, ()| {
             let on = window.window.is_fullscreen();
-            window.header.set_show_start_title_buttons(!on && !window.narrow.get());
-            window.header.set_show_end_title_buttons(!on && !window.narrow.get());
+            window.lay_out();
             window.restore.set_visible(on);
             window.toolbar.set_extend_content_to_top_edge(on);
             window.toolbar.set_extend_content_to_bottom_edge(on);
@@ -558,15 +578,61 @@ impl Window {
         for buttons in &self.header_buttons {
             buttons.set_visible(!narrow);
         }
-        let title_buttons = !narrow && !self.window.is_fullscreen();
-        self.header.set_show_start_title_buttons(title_buttons);
-        self.header.set_show_end_title_buttons(title_buttons);
         self.bottom_buttons.set_visible(narrow);
         self.location.set_narrow(narrow);
         if narrow { self.window.add_css_class("narrow") } else { self.window.remove_css_class("narrow") }
+        self.lay_out();
         if editing {
             self.location.focus();
         }
+    }
+
+    /// Puts the tabs and buttons where the chosen layout has them. A narrow window looks the same in both.
+    pub fn lay_out(&self) {
+        let chrome = store::text("layout").as_deref() == Some("chrome");
+        let narrow = self.narrow.get();
+        if self.like_chrome.replace(chrome) != chrome {
+            let list = &self.tab_list.button;
+            if chrome {
+                self.bar_place.set_child(gtk::Widget::NONE);
+                self.header_buttons[0].remove(&self.new_tab);
+                self.header_buttons[0].remove(list);
+                self.strip.fill(list, &self.bar, &self.new_tab);
+                self.window.add_css_class("chrome");
+            } else {
+                self.strip.empty(list, &self.bar, &self.new_tab);
+                self.header_buttons[0].append(&self.new_tab);
+                self.header_buttons[0].append(list);
+                self.bar_place.set_child(Some(&self.bar));
+                self.window.remove_css_class("chrome");
+            }
+            self.chip.set_visible(chrome && self.private);
+            // Chrome also shows a single tab.
+            self.bar.set_autohide(!chrome);
+            self.address_clamp.set_maximum_size(if chrome { 10000 } else { 860 });
+            self.address_clamp.set_tightening_threshold(if chrome { 10000 } else { 560 });
+            self.address_place.set_layout_manager(Some(if chrome { glib::Object::new::<tab_strip::Fill>().upcast::<gtk::LayoutManager>() } else { gtk::BoxLayout::new(gtk::Orientation::Horizontal).upcast() }));
+            self.new_tab.set_icon_name(if chrome { "list-add-symbolic" } else { "tab-new-symbolic" });
+            for button in [self.new_tab.upcast_ref::<gtk::Widget>(), list.upcast_ref()] {
+                if chrome { button.add_css_class("flat") } else { button.remove_css_class("flat") }
+            }
+            self.menu_buttons[0].set_icon_name(if chrome { "view-more-symbolic" } else { "open-menu-symbolic" });
+        }
+        let beside = chrome && !narrow;
+        if self.reload_moved.replace(beside) != beside {
+            if beside {
+                self.location.give_reload();
+                self.header_buttons[0].append(&self.location.reload);
+            } else {
+                self.header_buttons[0].remove(&self.location.reload);
+                self.location.take_reload();
+            }
+        }
+        self.strip.root.set_visible(beside);
+        let controls = !narrow && !self.window.is_fullscreen();
+        self.strip.show_controls(controls);
+        self.header.set_show_start_title_buttons(controls && !chrome);
+        self.header.set_show_end_title_buttons(controls && !chrome);
     }
 
     /// Closes the window once its pages agree.

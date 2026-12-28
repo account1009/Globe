@@ -29,6 +29,46 @@ tab .tab-close-button.instead-of-icon:hover { background-color: alpha(currentCol
 tab .tab-close-button.instead-of-icon:active { background-color: alpha(currentColor, .35); }
 popover.tab-card > contents { padding: 0; border: 1px solid alpha(currentColor, .17); border-radius: 12px; }
 popover.tab-card > contents > box { border-radius: 11px; }
+/* The layout of Chrome: the tabs are above the address, and the one that is shown is part of what is below it. */
+window.browser { --tab-color: var(--headerbar-bg-color); }
+window.browser:backdrop { --tab-color: var(--headerbar-backdrop-color); }
+window.incognito { --tab-color: var(--incognito); }
+window.incognito:backdrop { --tab-color: var(--incognito-inactive); }
+.incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }
+window.chrome.incognito .top-bar.raised { background-image: none; }
+window.chrome toolbarview > .top-bar:backdrop > windowhandle { filter: none; }
+window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
+.tab-strip { padding: 0 6px; background-color: var(--shade-color); }
+.tab-strip > menubutton, .tab-strip > windowcontrols { margin-top: 3px; margin-bottom: 3px; }
+.tab-strip button.image-button { min-width: 28px; min-height: 28px; padding: 0; }
+.tab-strip box > button { margin: 6px 4px; }
+.tab-strip tabbar .box { padding: 0; }
+.tab-strip tabbar tabbox { padding: 6px 0 0 0; min-height: 34px; }
+/* What a tab has around it is part of the one that is shown. */
+.tab-strip tabbar tab { min-height: 24px; margin: 0 10px 4px 10px; padding: 3px 0; border-radius: 10px; box-shadow: none; }
+.tab-strip tabbar tab:selected, .tab-strip tabbar tab:selected:hover, .tab-strip tabbar tab:selected:active,
+.tab-strip tabbar tabbox.single-tab tab, .tab-strip tabbar tabbox.single-tab tab:hover, .tab-strip tabbar tabbox.single-tab tab:active {
+  margin: 0;
+  padding: 3px 10px 7px 10px;
+  border-radius: 0;
+  box-shadow: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  /* The corners at the bottom, which curve outwards, those at the top, and what is between them. */
+  background-image:
+    radial-gradient(circle at 0 0, transparent 9.5px, var(--tab-color) 10.5px),
+    radial-gradient(circle at 100% 0, transparent 9.5px, var(--tab-color) 10.5px),
+    radial-gradient(circle at 100% 100%, var(--tab-color) 11.5px, transparent 12.5px),
+    radial-gradient(circle at 0 100%, var(--tab-color) 11.5px, transparent 12.5px),
+    image(var(--tab-color)), image(var(--tab-color)), image(var(--tab-color));
+  background-size: 10px 10px, 10px 10px, 12px 12px, 12px 12px, calc(100% - 44px) 100%, 12px calc(100% - 12px), 12px calc(100% - 12px);
+  background-position: 0 100%, 100% 100%, 10px 0, calc(100% - 10px) 0, 22px 0, 10px 100%, calc(100% - 10px) 100%;
+}
+.tab-strip tabbar tabbox > separator { margin-top: 7px; margin-bottom: 11px; }
+window.chrome:not(.narrow) .location .linked > *:first-child, window.chrome:not(.narrow) .location .linked > menubutton:first-child > button { border-top-left-radius: 17px; border-bottom-left-radius: 17px; }
+window.chrome:not(.narrow) .location .linked > button.address { border-top-right-radius: 17px; border-bottom-right-radius: 17px; }
+window.chrome:not(.narrow) .location, window.chrome:not(.narrow) .location entry { border-radius: 17px; }
+window.chrome:not(.narrow) .location progressbar { margin: 0 17px; }
 .link-status { padding: 4px 10px; border-radius: 0 9px 0 0; font-size: smaller; }
 button.site { padding: 18px 12px; }
 button.site.bookmark { padding: 0; }

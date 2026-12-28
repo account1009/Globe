@@ -22,6 +22,7 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
 - **Dark websites**: in the dark style, Globe also darkens websites that only have a light one. Preferences can turn it off
 - A start page with your bookmarks as pictures of their pages, and the websites that you visit most. Search the bookmarks, drag them
   into order, and choose the columns, rows, sizes and a background image. Or have any website for new tabs
+- **Two layouts**: that of Globe, or tabs above the address and curved like those of Chrome. Choose in Preferences, Appearance
 - **Shortcuts that you can change**, in the preferences or in a text file that you can copy to another computer
 - **Extensions** made for Firefox, such as uBlock Origin, with their buttons, popups, menus and shortcuts
 - A blocker for ads and trackers, which you can turn on in the preferences. It does not stop the ads in YouTube videos,

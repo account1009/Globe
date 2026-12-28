@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The row of tabs at the top of the window, as Chrome has it: the tabs have a certain width while there is room for that, and the
+//! button for a new one follows the last of them.
+use adw::{prelude::*, subclass::prelude::*};
+use gtk::glib;
+
+/// How wide tabs are while there is room.
+const TAB: i32 = 236;
+const PINNED: i32 = 46;
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct Follow;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Follow {
+        const NAME: &'static str = "GlobeTabStripLayout";
+        type Type = super::Follow;
+        type ParentType = gtk::LayoutManager;
+    }
+    impl ObjectImpl for Follow {}
+    impl LayoutManagerImpl for Follow {
+        fn measure(&self, row: &gtk::Widget, orientation: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
+            let sizes = [row.first_child(), row.last_child()].map(|child| child.map_or((0, 0), |child| {
+                let (minimum, natural, _, _) = child.measure(orientation, -1);
+                (minimum, natural)
+            }));
+            if orientation == gtk::Orientation::Vertical {
+                return (sizes[0].0.max(sizes[1].0), sizes[0].1.max(sizes[1].1), -1, -1);
+            }
+            let minimum = sizes[0].0 + sizes[1].0;
+            (minimum, minimum.max(wanted(row) + sizes[1].1), -1, -1)
+        }
+
+        fn allocate(&self, row: &gtk::Widget, width: i32, height: i32, _: i32) {
+            let (Some(bar), Some(button)) = (row.first_child(), row.last_child()) else { return };
+            let button_width = button.measure(gtk::Orientation::Horizontal, -1).1;
+            let least = bar.measure(gtk::Orientation::Horizontal, -1).0;
+            let bar_width = wanted(row).min(width - button_width).max(least);
+            let rtl = row.direction() == gtk::TextDirection::Rtl;
+            let place = |x: i32, width: i32| gtk::Allocation::new(if rtl { row.width() - x - width } else { x }, 0, width, height);
+            bar.size_allocate(&place(0, bar_width), -1);
+            button.size_allocate(&place(bar_width, button_width), -1);
+        }
+    }
+
+    #[derive(Default)]
+    pub struct Fill;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Fill {
+        const NAME: &'static str = "GlobeFillLayout";
+        type Type = super::Fill;
+        type ParentType = gtk::LayoutManager;
+    }
+    impl ObjectImpl for Fill {}
+    impl LayoutManagerImpl for Fill {
+        fn measure(&self, widget: &gtk::Widget, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let (minimum, natural, _, _) = widget.first_child().map_or((0, 0, -1, -1), |child| child.measure(orientation, for_size));
+            (minimum, if orientation == gtk::Orientation::Horizontal { natural.max(10000) } else { natural }, -1, -1)
+        }
+        fn allocate(&self, widget: &gtk::Widget, width: i32, height: i32, baseline: i32) {
+            if let Some(child) = widget.first_child() {
+                child.allocate(width, height, baseline, None);
+            }
+        }
+    }
+
+    /// The width of all tabs.
+    fn wanted(row: &gtk::Widget) -> i32 {
+        let Some(view) = row.first_child().and_downcast::<adw::TabBar>().and_then(|bar| bar.view()) else { return 0 };
+        (view.n_pages() - view.n_pinned_pages()) * TAB + view.n_pinned_pages() * PINNED
+    }
+}
+
+glib::wrapper! {
+    /// For a box with one child that takes all the width there is. A header bar would rather have it in the middle.
+    pub struct Fill(ObjectSubclass<imp::Fill>) @extends gtk::LayoutManager;
+}
+glib::wrapper! {
+    pub struct Follow(ObjectSubclass<imp::Follow>) @extends gtk::LayoutManager;
+}
+
+pub struct TabStrip {
+    pub root: gtk::Box,
+    /// The buttons of the window at both ends.
+    controls: [gtk::WindowControls; 2],
+    tabs: gtk::Box,
+}
+
+impl TabStrip {
+    pub fn new(view: &adw::TabView) -> Self {
+        let controls = [gtk::PackType::Start, gtk::PackType::End].map(gtk::WindowControls::new);
+        let tabs = gtk::Box::builder().hexpand(true).build();
+        tabs.set_layout_manager(Some(glib::Object::new::<Follow>()));
+        for property in ["n-pages", "n-pinned-pages"] {
+            view.connect_notify_local(Some(property), glib::clone!(#[weak] tabs, move |_, _| tabs.queue_resize()));
+        }
+        let root = gtk::Box::builder().css_classes(["tab-strip"]).visible(false).build();
+        root.append(&controls[0]);
+        root.append(&tabs);
+        root.append(&controls[1]);
+        Self { root, controls, tabs }
+    }
+
+    pub fn show_controls(&self, show: bool) {
+        self.controls.iter().for_each(|controls| controls.set_visible(show));
+    }
+
+    /// Takes in what is somewhere else otherwise.
+    pub fn fill(&self, list: &impl IsA<gtk::Widget>, bar: &adw::TabBar, new_tab: &gtk::Button) {
+        self.root.insert_child_after(list, Some(&self.controls[0]));
+        self.tabs.append(bar);
+        self.tabs.append(new_tab);
+    }
+    pub fn empty(&self, list: &impl IsA<gtk::Widget>, bar: &adw::TabBar, new_tab: &gtk::Button) {
+        self.root.remove(list);
+        self.tabs.remove(bar);
+        self.tabs.remove(new_tab);
+    }
+}

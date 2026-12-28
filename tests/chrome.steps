@@ -1,0 +1,54 @@
+# The layout of Chrome, chosen while the window is open, and the usual one again.
+wait 4.5
+key ctrl+comma
+wait 1.2
+click 600 670
+wait 0.6
+key Down
+key Return
+wait 1
+shot chosen
+key Escape
+wait 1
+shot one_tab
+click 295 20
+wait 1.5
+key ctrl+t
+wait 1.5
+move 300 20
+wait 0.6
+shot three_tabs
+click 300 20
+wait 1
+click 20 20
+wait 1
+shot list
+key Escape
+wait 0.6
+key ctrl+l
+text 127.0.0.1:PORT/second.html
+key Return
+wait 2
+shot loaded
+key ctrl+shift+n
+wait 2
+shot incognito
+key ctrl+w
+wait 1
+key F11
+wait 1.5
+move 600 2
+wait 1
+shot fullscreen
+key F11
+wait 1
+key ctrl+comma
+wait 1.2
+click 600 670
+wait 0.6
+key Up
+key Return
+wait 1
+key Escape
+wait 1
+shot globe_again
