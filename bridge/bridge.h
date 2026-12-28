@@ -95,6 +95,8 @@ typedef void (*GbFrameCallback)(const GbFrame*);
 /* Starts the engine. engine_root holds bin, lib, libexec and share. Returns 0, or -1 after a failure, or 1 if
  * another process uses the profile. */
 int gb_init(const char* engine_root, const char* profile_path, bool dark, GbEventCallback, GbFrameCallback);
+// Has websites take this for a phone, or not. Pages that are open notice it once they load again.
+void gb_set_mobile(bool mobile);
 void gb_set_proxy(const char* address); /* before gb_start */
 void gb_set_screen(int32_t width, int32_t height); /* in device pixels */
 void gb_shutdown(void);

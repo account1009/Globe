@@ -870,6 +870,15 @@ void gb_ui_started()
     for (auto const& download : exchange(s_hub->downloads, {}))
         s_hub->report_download(download);
 }
+void gb_set_mobile(bool mobile)
+{
+    HUB_OR_RETURN();
+    ByteString agent = Web::default_user_agent;
+    // What browsers on phones say, which is what websites look for.
+    if (mobile)
+        agent = agent.replace("X11; Linux x86_64"sv, "Linux; Android 10; K"sv, ReplaceMode::FirstOnly).replace(" Safari/"sv, " Mobile Safari/"sv, ReplaceMode::FirstOnly);
+    s_hub->async_set_user_agent_string(MUST(String::from_byte_string(agent)));
+}
 void gb_set_proxy(char const* address) { s_proxy = { address, strlen(address) }; }
 void gb_set_screen(int32_t width, int32_t height) { s_screen = { width, height }; }
 void gb_set_theme(bool interface_dark, bool websites_dark, uint32_t accent)

@@ -7,6 +7,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             _, _, host, path = self.path.split('/', 3); print('page: proxied', host, flush=True); self.path = '/' + path
         path, _, query = self.path.partition('?')
         if path == '/log': print('page:', urllib.parse.unquote(query), flush=True); return self.reply(b'')
+        if path == '/agent': return self.reply(self.headers.get('User-Agent', '').encode())
         if path == '/file.bin': return self.reply(b'x' * 3_000_000, 'application/octet-stream')
         if path == '/slow.bin': # takes half a minute
             self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', '3000000'); self.end_headers()

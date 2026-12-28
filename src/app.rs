@@ -247,7 +247,7 @@ pub fn new_empty_window(private: bool) -> Window {
 }
 pub fn new_window(private: bool) -> Window {
     let window = new_empty_window(private);
-    window.add_tab(None, true);
+    window.open_new_tab();
     window
 }
 pub fn window_closed(window: &Window) {

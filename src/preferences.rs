@@ -2,7 +2,7 @@
 //! The preferences. Those that concern pages are passed on to the engine.
 use crate::{app, engine, ffi, relay, store, window::Window};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gdk, glib};
 use serde_json::{Value, json};
 use std::cell::Cell;
 
@@ -23,7 +23,37 @@ const UNLOAD_TIMES: [(i64, &str); 5] = [(15, "After 15 Minutes"), (30, "After 30
 
 const ZOOMS: [i64; 7] = [75, 90, 100, 110, 125, 150, 200];
 
+/// Which version of themselves websites are asked for.
+const VERSIONS: [&str; 3] = ["automatic", "desktop", "mobile"];
+
+/// The page that the user chose for new tabs, unless it is Globe's own.
+pub fn new_tab_page() -> Option<String> {
+    engine::settings()["newTabPageURL"].as_str().filter(|url| !url.is_empty() && *url != "about:newtab").map(String::from)
+}
+
+/// Whether every screen is as small as that of a phone, whichever way it is held.
+fn is_phone() -> bool {
+    let Some(display) = gdk::Display::default() else { return false };
+    let monitors: Vec<_> = display.monitors().iter::<gdk::Monitor>().flatten().map(|monitor| monitor.geometry()).collect();
+    !monitors.is_empty() && monitors.iter().all(|area| area.width().min(area.height()) < 540)
+}
+
+/// Tells websites whether this is a phone. Many send another page then, no matter how narrow the window is.
+fn send_version() {
+    thread_local!(static SENT: Cell<bool> = const { Cell::new(false) });
+    let mobile = match store::text("website-version").as_deref() {
+        Some("mobile") => true,
+        Some("desktop") => false,
+        _ => is_phone(),
+    };
+    // The engine empties its cache for this, and starts as a desktop.
+    if SENT.replace(mobile) != mobile {
+        unsafe { ffi::gb_set_mobile(mobile) };
+    }
+}
+
 pub fn send_to_engine() {
+    send_version();
     // This used to darken websites under a light theme too. Whoever had it on keeps dark websites.
     if !store::flag("darken-prepared", false) {
         if engine::settings()["content"]["enableForceDark"] == true {
@@ -324,6 +354,70 @@ fn proxy_group(dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
     group
 }
 
+fn new_tab_rows(group: &adw::PreferencesGroup) {
+    let current = new_tab_page();
+    let choice = adw::ComboRow::builder().title("New Tab Page").model(&gtk::StringList::new(&["Most Visited Sites", "Website"])).selected(current.is_some() as u32).build();
+    let address = adw::EntryRow::builder().title("Address of the Website").show_apply_button(true).input_purpose(gtk::InputPurpose::Url)
+        .text(current.as_deref().unwrap_or("")).visible(current.is_some()).build();
+    // As with the DNS server, an address that is not finished changes nothing.
+    let apply = glib::clone!(#[weak] choice, #[weak] address, move || {
+        let text = address.text();
+        let url = engine::url_from_input(text.trim());
+        let wanted = if choice.selected() == 0 { Some("about:newtab".to_owned()) } else { url.clone() };
+        if url.is_some() || text.is_empty() { address.remove_css_class("error") } else { address.add_css_class("error") }
+        if let Some(url) = wanted {
+            engine::update_settings(&json!({ "newTabPageURL": url }));
+        }
+    });
+    choice.connect_selected_notify(glib::clone!(#[strong] apply, #[weak] address, move |choice| {
+        address.set_visible(choice.selected() == 1);
+        if choice.selected() == 1 {
+            glib::timeout_add_local_once(std::time::Duration::from_millis(100), glib::clone!(#[weak] address, move || { address.grab_focus(); }));
+        }
+        apply();
+    }));
+    address.connect_apply(move |_| apply());
+    group.add(&choice);
+    group.add(&address);
+}
+
+fn version_row() -> adw::ComboRow {
+    let current = store::text("website-version");
+    let row = adw::ComboRow::builder().title("Version of Websites").subtitle("Pages that are open change once you reload them")
+        .model(&gtk::StringList::new(&["Automatic", "Desktop", "Mobile"])).selected(VERSIONS.iter().position(|version| current.as_deref() == Some(*version)).unwrap_or(0) as u32).build();
+    row.connect_selected_notify(|row| {
+        store::set("website-version", VERSIONS[row.selected() as usize]);
+        send_version();
+    });
+    row
+}
+
+/// The engine blocks nothing without lists, which it has and keeps up to date, but leaves off.
+fn block_ads_row() -> adw::SwitchRow {
+    let has_lists = || {
+        let settings = &engine::settings()["contentBlockers"];
+        let listed = |key: &str| settings[key].as_array().is_some_and(|lists| lists.iter().any(|list| list["enabled"] == true));
+        settings["builtInLists"].as_object().is_some_and(|lists| lists.values().any(|enabled| *enabled == true)) || listed("customSubscriptions") || listed("localLists")
+            || settings["customFilters"].as_str().is_some_and(|filters| !filters.trim().is_empty())
+    };
+    let active = engine::settings()["contentBlockers"]["enabled"] == true && has_lists();
+    let row = adw::SwitchRow::builder().title("Block Ads and Trackers").subtitle("With EasyList and EasyPrivacy. More lists are in the engine settings").active(active).build();
+    row.connect_active_notify(move |row| {
+        let mut blockers = json!({ "enabled": row.is_active() });
+        // Lists that were chosen in the engine's settings stay as they are.
+        if row.is_active() && !has_lists() {
+            blockers["builtInLists"] = json!({ "easyList": true, "easyPrivacy": true });
+        }
+        let mut changes = json!({ "contentBlockers": blockers });
+        if row.is_active() {
+            // Without this the engine never gets the lists.
+            changes["backgroundNetworking"]["features"]["contentBlockerSubscriptionUpdates"] = json!(true);
+        }
+        engine::update_settings(&changes);
+    });
+    row
+}
+
 fn switch(title: &str, subtitle: &str, key: &'static str, default: bool) -> adw::SwitchRow {
     let row = adw::SwitchRow::builder().title(title).subtitle(subtitle).active(store::flag(key, default)).build();
     row.connect_active_notify(move |row| {
@@ -340,6 +434,7 @@ pub fn show(window: &Window) {
     let search = adw::ComboRow::builder().title("Search Engine").model(&gtk::StringList::new(&names)).selected(current as u32).build();
     search.connect_selected_notify(|row| store::set("search-engine", store::SEARCH_ENGINES[row.selected() as usize].name));
     general.add(&search);
+    new_tab_rows(&general);
     general.add(&switch("Reopen Tabs at Start", "Continue where you left off", "restore-session", true));
     general.add(&switch("Ask Where to Save Downloads", "Otherwise they go to the Downloads folder", "ask-download", false));
 
@@ -361,6 +456,8 @@ pub fn show(window: &Window) {
         engine::update_settings(&json!({ "tabs": { "discardHiddenTabsAfterMinutes": UNLOAD_TIMES[row.selected() as usize].0 } }));
     });
     pages.add(&unload);
+    pages.add(&version_row());
+    pages.add(&block_ads_row());
     pages.add(&switch("Smooth Touch Scrolling", "On a touchscreen, pages glide on after a flick", "touch-momentum", true));
     pages.add(&switch("Faster Mouse Wheel", "Quick turns of the wheel scroll further", "wheel-speedup", true));
     pages.add(&switch("Ask Sites Not to Sell Your Data", "Sends the Global Privacy Control signal", "privacy-control", true));

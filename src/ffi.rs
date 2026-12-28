@@ -47,6 +47,7 @@ unsafe extern "C" {
     pub fn gb_init(root: S, profile: S, dark: bool, event: extern "C" fn(*const GbEvent), frame: extern "C" fn(*const GbFrame)) -> c_int;
     pub fn gb_shutdown();
     pub fn gb_ui_started();
+    pub fn gb_set_mobile(mobile: bool);
     pub fn gb_set_proxy(address: S);
     pub fn gb_set_screen(width: i32, height: i32);
     pub fn gb_set_theme(interface_dark: bool, websites_dark: bool, accent: u32);

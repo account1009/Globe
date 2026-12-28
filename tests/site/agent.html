@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Agent</title>
+<script>
+// Tells whether the server and the page are told of a phone.
+fetch('/agent').then(answer => answer.text()).then(agent =>
+    fetch(`/log?mobile: ${/Android.* Mobile Safari/.test(agent)} ${/Android.* Mobile Safari/.test(navigator.userAgent)} same ${agent === navigator.userAgent}`));
+</script>

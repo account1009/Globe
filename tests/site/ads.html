@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf-8><title>Ads</title><p class="adsbygoogle">An ad</p>
+<script>
+// Tells whether a script for ads could be loaded.
+const ad = document.createElement('script');
+ad.onload = () => fetch('/log?ad loaded'); ad.onerror = () => fetch('/log?ad blocked');
+ad.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'; document.head.append(ad);
+</script>

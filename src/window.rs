@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, ffi, library, location::Location, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tiny_tabs};
+use crate::{app, dialogs, downloads, engine, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -233,7 +233,7 @@ impl Window {
         }
         add("new-tab", |w| {
             w.overview.set_open(false);
-            w.add_tab(None, true);
+            w.open_new_tab();
             w.focus_location();
         });
         add("close-tab", |w| if let Some(page) = w.tabs.selected_page() { w.tabs.close_page(&page) });
@@ -257,7 +257,7 @@ impl Window {
         add("focus-location", Window::focus_location);
         add("back", |w| on_view(w, |view| unsafe { ffi::gb_view_go(view, -1) }));
         add("forward", |w| on_view(w, |view| unsafe { ffi::gb_view_go(view, 1) }));
-        add("home", |w| { w.add_tab(None, true); });
+        add("home", |w| { w.open_new_tab(); });
         add("reload", |w| if let Some(tab) = w.current() { tab.reload(false) });
         add("reload-bypass-cache", |w| if let Some(tab) = w.current() { tab.reload(true) });
         add("stop", |w| {
@@ -392,7 +392,7 @@ impl Window {
         let weak = Rc::downgrade(&self.0);
         self.overview.connect_create_tab(move |_| {
             let window = Window(weak.upgrade().expect("the overview is part of its window"));
-            let tab = window.add_tab(None, true);
+            let tab = window.open_new_tab();
             window.tabs.page(&tab.root)
         });
     }
@@ -601,6 +601,16 @@ impl Window {
             if beside.is_none() {
                 self.focus_location();
             }
+        }
+        tab
+    }
+    /// Adds the tab that the user gets when asking for a new one, with the page that was chosen for it.
+    pub fn open_new_tab(&self) -> Tab {
+        let tab = self.add_tab(None, true);
+        // Incognito windows say what they are instead.
+        if !self.private && let Some(url) = preferences::new_tab_page() {
+            tab.load(&url);
+            self.focus_location();
         }
         tab
     }
