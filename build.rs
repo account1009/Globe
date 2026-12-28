@@ -18,6 +18,8 @@ fn main() {
     let generated = dir("GLOBE_GENERATED", "build/gen");
     let engine = dir("GLOBE_ENGINE_LIB", "engine/lib");
     println!("cargo:rerun-if-changed=bridge");
+    // Another release of the engine has other classes and messages.
+    println!("cargo:rerun-if-changed={}", generated.join("HubClientDefaults.h").display());
 
     // These have to match how the engine was built, as they change the layout of its classes.
     let mut flags: Vec<String> = "-std=c++23 -O2 -fno-exceptions -fno-omit-frame-pointer -ffp-contract=off \

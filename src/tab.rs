@@ -2,7 +2,7 @@
 //! A tab: its page, and what is shown over or instead of the page.
 use crate::{app, dialogs, engine::{self, Event, Kind}, ffi, page_view::PageView, start_page, store};
 use adw::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
 pub struct Inner {
@@ -19,6 +19,7 @@ pub struct Inner {
     /// The dialog that the page waits for, which the page can take back.
     pub dialog: RefCell<Option<adw::AlertDialog>>,
     pub popover: RefCell<Option<gtk::Popover>>,
+    pub pickers: [RefCell<Option<gio::Cancellable>>; 3],
     /// The engine has closed the page, or did not answer when asked to.
     pub closed: Cell<bool>,
     pub close_requested: Cell<Option<std::time::Instant>>,
@@ -79,7 +80,7 @@ impl Tab {
         let tab = Tab(Rc::new(Inner {
             root, page, private, stack, crash, link,
             url: Default::default(), title: Default::default(), flags: Default::default(), zoom: Cell::new(1.0),
-            icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(),
+            icon: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
             closed: Default::default(), close_requested: Default::default(), waiting: Default::default(),
         }));
         let weak = Rc::downgrade(&tab.0);
@@ -267,6 +268,12 @@ impl Tab {
             Kind::FilePicker => dialogs::pick_files(self, event),
             Kind::ColorPicker => dialogs::pick_color(self, event),
             Kind::DatePicker => dialogs::pick_date(self, event),
+            Kind::WithdrawPicker => {
+                let picker = self.pickers.get(event.a as usize).and_then(|picker| picker.take());
+                if let Some(picker) = picker {
+                    picker.cancel();
+                }
+            }
             Kind::Select => dialogs::select(self, event),
             Kind::ContextMenu => dialogs::context_menu(self, event),
             _ => eprintln!("Globe: unexpected {:?} for view {view}", event.kind),

@@ -102,9 +102,9 @@ unsafe extern "C" {
     pub fn gb_answer_yes_no(view: u64, id: u64, yes: bool);
     pub fn gb_answer_permission(view: u64, id: u64, outcome: i32);
     pub fn gb_answer_auth(view: u64, id: u64, user: S, password: S);
-    pub fn gb_answer_files(view: u64, paths: *const S, count: usize);
-    pub fn gb_answer_color(view: u64, picked: bool, argb: u32);
-    pub fn gb_answer_date(view: u64, value: S);
+    pub fn gb_answer_files(view: u64, id: u64, paths: *const S, count: usize);
+    pub fn gb_answer_color(view: u64, id: u64, picked: bool, argb: u32);
+    pub fn gb_answer_date(view: u64, id: u64, value: S);
     pub fn gb_answer_select(view: u64, id: u64, item: i64);
     pub fn gb_answer_download_path(id: u64, path: S);
     pub fn gb_answer_clipboard_text(id: u64, text: S);

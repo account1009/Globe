@@ -103,8 +103,15 @@ fn window_of(tab: &Tab) -> Option<gtk::Window> {
     tab.root.root().and_downcast()
 }
 
+/// For a picker of the page, which the page can take back. The kinds are those of the event for that.
+fn withdrawable(tab: &Tab, kind: usize) -> gio::Cancellable {
+    let cancellable = gio::Cancellable::new();
+    tab.pickers[kind].replace(Some(cancellable.clone()));
+    cancellable
+}
+
 pub fn pick_files(tab: &Tab, event: Event) {
-    let view = event.view;
+    let (view, id) = (event.view, event.id);
     let filter = gtk::FileFilter::new();
     let mut wanted = false;
     for line in event.text().lines() {
@@ -126,32 +133,33 @@ pub fn pick_files(tab: &Tab, event: Event) {
     let picker = gtk::FileDialog::builder().modal(true).filters(&filters).build();
     let paths = |files: Vec<gio::File>| files.iter().filter_map(|file| Some(file.path()?.to_string_lossy().into_owned())).collect::<Vec<_>>();
     if event.a != 0 {
-        picker.open_multiple(window_of(tab).as_ref(), gio::Cancellable::NONE, move |result| {
+        picker.open_multiple(window_of(tab).as_ref(), Some(&withdrawable(tab, 0)), move |result| {
             let files = result.map(|files| files.iter::<gio::File>().flatten().collect()).unwrap_or_default();
-            engine::answer_files(view, &paths(files));
+            engine::answer_files(view, id, &paths(files));
         });
     } else {
-        picker.open(window_of(tab).as_ref(), gio::Cancellable::NONE, move |result| engine::answer_files(view, &paths(result.into_iter().collect())));
+        picker.open(window_of(tab).as_ref(), Some(&withdrawable(tab, 0)), move |result| engine::answer_files(view, id, &paths(result.into_iter().collect())));
     }
 }
 
 pub fn pick_color(tab: &Tab, event: Event) {
-    let view = event.view;
+    let (view, id) = (event.view, event.id);
     let channel = |shift: i64| ((event.a >> shift) & 0xff) as f32 / 255.0;
     let color = gdk::RGBA::new(channel(16), channel(8), channel(0), 1.0);
     let picker = gtk::ColorDialog::builder().with_alpha(false).build();
-    picker.choose_rgba(window_of(tab).as_ref(), Some(&color), gio::Cancellable::NONE, move |result| {
+    picker.choose_rgba(window_of(tab).as_ref(), Some(&color), Some(&withdrawable(tab, 1)), move |result| {
         let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
         let argb = result.as_ref().map_or(0, |c| 0xff00_0000 | byte(c.red()) << 16 | byte(c.green()) << 8 | byte(c.blue()));
-        unsafe { ffi::gb_answer_color(view, result.is_ok(), argb) };
+        unsafe { ffi::gb_answer_color(view, id, result.is_ok(), argb) };
     });
 }
 
 pub fn pick_date(tab: &Tab, event: Event) {
-    let view = event.view;
+    let (view, id) = (event.view, event.id);
     let kind = event.text().to_owned();
     let value = event.s2.clone().unwrap_or_default();
     let dialog = dialog("Choose a Date", "", Some("_Cancel"), "_Choose");
+    withdrawable(tab, 2).connect_cancelled_local(glib::clone!(#[weak] dialog, move |_| { dialog.close(); }));
     if kind != "date" && kind != "datetime-local" {
         // Times, weeks and months are typed in the form that pages use for them.
         let hint = match kind.as_str() { "time" => "15:30", "month" => "2027-01", _ => "2027-W01" };
@@ -159,7 +167,7 @@ pub fn pick_date(tab: &Tab, event: Event) {
         dialog.set_heading(Some(match kind.as_str() { "time" => "Choose a Time", "month" => "Choose a Month", _ => "Choose a Week" }));
         dialog.set_extra_child(Some(&entry));
         dialog.set_focus(Some(&entry));
-        present(tab, &dialog, move |response| engine::answer_date(view, (response == "ok").then(|| entry.text()).as_deref()));
+        present(tab, &dialog, move |response| engine::answer_date(view, id, (response == "ok").then(|| entry.text()).as_deref()));
         return;
     }
     let calendar = gtk::Calendar::new();
@@ -183,7 +191,7 @@ pub fn pick_date(tab: &Tab, event: Event) {
         if let Some(time) = &time {
             text += &format!("T{}", time.text());
         }
-        engine::answer_date(view, (response == "ok").then_some(&*text));
+        engine::answer_date(view, id, (response == "ok").then_some(&*text));
     });
 }
 

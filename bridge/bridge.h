@@ -36,9 +36,10 @@ typedef enum {
     GB_EVENT_PASTE_CONFIRM,    /* id */
     GB_EVENT_AUTH,             /* id, s1 url */
     GB_EVENT_CANCEL_AUTH,      /* id */
-    GB_EVENT_FILE_PICKER,      /* a multiple, s1 newline-separated filters */
-    GB_EVENT_COLOR_PICKER,     /* a 0xAARRGGBB */
-    GB_EVENT_DATE_PICKER,      /* s1 input type, s2 value */
+    GB_EVENT_FILE_PICKER,      /* id, a multiple, s1 newline-separated filters */
+    GB_EVENT_COLOR_PICKER,     /* id, a 0xAARRGGBB */
+    GB_EVENT_DATE_PICKER,      /* id, s1 input type, s2 value */
+    GB_EVENT_WITHDRAW_PICKER,  /* a kind (0 file, 1 color, 2 date) */
     GB_EVENT_SELECT,           /* id, a/b/c/d rect, s1 JSON items */
     GB_EVENT_CLOSE_SELECT,
     GB_EVENT_CONTEXT_MENU,     /* a/b position, c flags (GB_MENU_*), s1 link, s2 image or media URL, s3 selected text */
@@ -169,9 +170,9 @@ void gb_answer_prompt(uint64_t view, const char* text); /* NULL cancels */
 void gb_answer_yes_no(uint64_t view, uint64_t id, bool yes);
 void gb_answer_permission(uint64_t view, uint64_t id, int32_t outcome); /* 0 always, 1 once, 2 block, 3 dismissed */
 void gb_answer_auth(uint64_t view, uint64_t id, const char* user, const char* password);
-void gb_answer_files(uint64_t view, const char* const* paths, size_t count);
-void gb_answer_color(uint64_t view, bool picked, uint32_t argb);
-void gb_answer_date(uint64_t view, const char* value);
+void gb_answer_files(uint64_t view, uint64_t id, const char* const* paths, size_t count);
+void gb_answer_color(uint64_t view, uint64_t id, bool picked, uint32_t argb);
+void gb_answer_date(uint64_t view, uint64_t id, const char* value);
 void gb_answer_select(uint64_t view, uint64_t id, int64_t item); /* -1 for none */
 void gb_answer_download_path(uint64_t id, const char* path);
 void gb_answer_clipboard_text(uint64_t id, const char* text);

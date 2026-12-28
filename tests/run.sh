@@ -5,7 +5,7 @@ for steps; do
   port=$((port + 1)); n=$(basename "$steps" .steps); mkdir -p "$out"
   case $steps in *phone*) export SCREEN=360x720 ADW_DEBUG_COLOR_SCHEME=prefer-dark;; *narrow*) export SCREEN=420x760 ADW_DEBUG_COLOR_SCHEME=prefer-dark;; *video*) export SCREEN=1920x1080; unset ADW_DEBUG_COLOR_SCHEME;; *dark*) unset SCREEN; export ADW_DEBUG_COLOR_SCHEME=prefer-dark;; *) unset SCREEN ADW_DEBUG_COLOR_SCHEME;; esac
   case $steps in *scaled*) export SCALE=1.25;; *) unset SCALE;; esac
-  case $steps in *start*) url=;; *theme*) url=http://127.0.0.1:$port/theme.html;; *flick*) url=http://127.0.0.1:$port/flick.html;; *select*) url=http://127.0.0.1:$port/select.html;; *video*) url=http://127.0.0.1:$port/video.html;; *) url=http://127.0.0.1:$port/index.html;; esac
+  case $steps in *start*) url=;; *theme*) url=http://127.0.0.1:$port/theme.html;; *withdraw*) url=http://127.0.0.1:$port/withdraw.html;; *flick*) url=http://127.0.0.1:$port/flick.html;; *select*) url=http://127.0.0.1:$port/select.html;; *video*) url=http://127.0.0.1:$port/video.html;; *) url=http://127.0.0.1:$port/index.html;; esac
   sed "s/PORT/$port/g" "$steps" > "$out/$n.now"
   (rm -rf "$out/$n/data"; python3 "$here/server.py" $port > "$out/$n.log" & server=$!
    timeout 170 python3 "$here/desktop.py" "$out/$n" "$out/$n.now" $url > "$out/$n.out" 2>&1; kill $server) &

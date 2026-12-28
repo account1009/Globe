@@ -555,12 +555,12 @@ public:
     virtual void view_request_paste_confirmation(u64 id, u64 answer) override { Event(GB_EVENT_PASTE_CONFIRM, id).id(answer).send(); }
     virtual void view_request_authentication(u64 id, u64 request, URL::URL url, bool) override { Event(GB_EVENT_AUTH, id).id(request).s1(url.serialize().to_byte_string()).send(); }
     virtual void view_cancel_authentication_request(u64 id, u64 request) override { Event(GB_EVENT_CANCEL_AUTH, id).id(request).send(); }
-    virtual void view_request_color_picker(u64 id, Color color) override { Event(GB_EVENT_COLOR_PICKER, id).nums(color.value()).send(); }
-    virtual void view_request_date_picker(u64 id, Utf16String type, Utf16String value, Utf16String, Utf16String) override
+    virtual void view_request_color_picker(u64 id, u64 picker, Color color) override { Event(GB_EVENT_COLOR_PICKER, id).id(picker).nums(color.value()).send(); }
+    virtual void view_request_date_picker(u64 id, u64 picker, Utf16String type, Utf16String value, Utf16String, Utf16String) override
     {
-        Event(GB_EVENT_DATE_PICKER, id).s1(narrow(type)).s2(narrow(value)).send();
+        Event(GB_EVENT_DATE_PICKER, id).id(picker).s1(narrow(type)).s2(narrow(value)).send();
     }
-    virtual void view_request_file_picker(u64 id, Web::HTML::FileFilter filter, Web::HTML::AllowMultipleFiles multiple) override
+    virtual void view_request_file_picker(u64 id, u64 picker, Web::HTML::FileFilter filter, Web::HTML::AllowMultipleFiles multiple) override
     {
         StringBuilder text;
         for (auto const& entry : filter.filters) {
@@ -573,8 +573,11 @@ public:
                 [&](Web::HTML::FileFilter::Extension const& extension) { text.appendff(".{}", narrow(extension.value)); });
             text.append('\n');
         }
-        Event(GB_EVENT_FILE_PICKER, id).nums(multiple == Web::HTML::AllowMultipleFiles::Yes).s1(text.to_byte_string()).send();
+        Event(GB_EVENT_FILE_PICKER, id).id(picker).nums(multiple == Web::HTML::AllowMultipleFiles::Yes).s1(text.to_byte_string()).send();
     }
+    virtual void view_withdraw_file_picker(u64 id) override { Event(GB_EVENT_WITHDRAW_PICKER, id).nums(0).send(); }
+    virtual void view_withdraw_color_picker(u64 id) override { Event(GB_EVENT_WITHDRAW_PICKER, id).nums(1).send(); }
+    virtual void view_withdraw_date_picker(u64 id) override { Event(GB_EVENT_WITHDRAW_PICKER, id).nums(2).send(); }
     virtual void view_request_select_dropdown(u64 id, u64 request, Gfx::IntRect rect, float, Vector<Web::HTML::SelectItem> items) override
     {
         JsonArray list;
@@ -1221,7 +1224,7 @@ void gb_answer_auth(uint64_t id, uint64_t request, char const* user, char const*
     HUB_OR_RETURN();
     s_hub->async_view_authentication_closed(id, request, user ? Optional<Utf16String> { utf16(user) } : Optional<Utf16String> {}, utf16(password));
 }
-void gb_answer_files(uint64_t id, char const* const* paths, size_t count)
+void gb_answer_files(uint64_t id, uint64_t picker, char const* const* paths, size_t count)
 {
     HUB_OR_RETURN();
     Vector<Web::HTML::SelectedFile> files;
@@ -1232,17 +1235,17 @@ void gb_answer_files(uint64_t id, char const* const* paths, size_t count)
         else
             files.append(file.release_value());
     }
-    s_hub->async_view_file_picker_closed(id, move(files));
+    s_hub->async_view_file_picker_closed(id, picker, move(files));
 }
-void gb_answer_color(uint64_t id, bool picked, uint32_t argb)
+void gb_answer_color(uint64_t id, uint64_t picker, bool picked, uint32_t argb)
 {
     HUB_OR_RETURN();
-    s_hub->async_view_color_picker_update(id, picked ? Optional<Color> { Color::from_bgra(argb) } : Optional<Color> {}, Web::HTML::ColorPickerUpdateState::Closed);
+    s_hub->async_view_color_picker_update(id, picker, picked ? Optional<Color> { Color::from_bgra(argb) } : Optional<Color> {}, Web::HTML::ColorPickerUpdateState::Closed);
 }
-void gb_answer_date(uint64_t id, char const* value)
+void gb_answer_date(uint64_t id, uint64_t picker, char const* value)
 {
     HUB_OR_RETURN();
-    s_hub->async_view_date_picker_closed(id, value ? Optional<Utf16String> { utf16(value) } : Optional<Utf16String> {});
+    s_hub->async_view_date_picker_closed(id, picker, value ? Optional<Utf16String> { utf16(value) } : Optional<Utf16String> {});
 }
 void gb_answer_select(uint64_t id, uint64_t request, int64_t item)
 {

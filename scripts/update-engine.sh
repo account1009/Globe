@@ -28,7 +28,8 @@ if [ $# != 3 ] && [ "$(printf '%s\n' "$have" "$version" | sort -V | tail -1)" = 
 fi
 [ "$1" != --check ] || { echo "$version $x86_64 $aarch64"; exit 0; }
 sed -i "s/^version=.*/version=$version/; s/^commit_x86_64=.*/commit_x86_64=$x86_64/; s/^commit_aarch64=.*/commit_aarch64=$aarch64/" scripts/setup-engine.sh
-sed -i "s/$(echo "$have" | sed 's/\./\\./g')/$version/g" README.md
+# Not in the tables, as those tell what was measured with the old release.
+sed -i "/^|/!s/$(echo "$have" | sed 's/\./\\./g')/$version/g" README.md
 # What setup-engine.sh made for the old release.
 rm -rf engine third_party/ladybird build/gen
 echo "Moved from Ladybird $have to $version."
