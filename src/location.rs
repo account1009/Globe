@@ -29,6 +29,8 @@ pub struct Inner {
     zoom: gtk::Button,
     pub reload: gtk::Button,
     row: gtk::Box,
+    /// Whether the address is shown as in Chrome: at the start, and with what is after the website.
+    whole: Cell<bool>,
     progress: gtk::ProgressBar,
     entry: gtk::Entry,
     popover: gtk::Popover,
@@ -134,7 +136,7 @@ impl Location {
         root.add_named(&display, Some("display"));
         root.add_named(&entry, Some("edit"));
         let this = Location(Rc::new(Inner {
-            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, zoom, reload, row, progress, entry, popover, list, private,
+            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, zoom, reload, row, whole: Default::default(), progress, entry, popover, list, private,
             suggestions: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
             updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
         }));
@@ -240,6 +242,13 @@ impl Location {
         self.editing.get()
     }
     /// In narrow windows the address bar is at the bottom, and there is only space above it.
+    pub fn set_whole(&self, whole: bool) {
+        self.whole.set(whole);
+        self.address.set_halign(if whole { gtk::Align::Start } else { gtk::Align::Fill });
+        self.site_menu_button.set_icon_name(if whole { "globe-tune-symbolic" } else { "view-more-symbolic" });
+        self.show_address();
+    }
+
     /// Takes the button for reloading back, after it was somewhere else.
     pub fn take_reload(&self) {
         self.row.append(&self.reload);
@@ -282,6 +291,12 @@ impl Location {
     fn show_address(&self) {
         let url = self.full_url.borrow().clone();
         let (text, domain) = if url.is_empty() { (PLACEHOLDER.to_owned(), 0..0) } else { describe(&url) };
+        // It comes from the engine with everything unusual escaped, so it cannot pass for a part of the website's name.
+        let rest = url.split_once("://").and_then(|(_, rest)| Some(&rest[rest.find(['/', '?', '#'])?..])).filter(|rest| *rest != "/" && rest.is_ascii());
+        let text = match rest {
+            Some(rest) if self.whole.get() && !domain.is_empty() => format!("{text}{}", &rest[..rest.len().min(1000)]),
+            _ => text,
+        };
         self.address.set_label(&text);
         // The domain stands out, since that is what says whose page this is.
         let attributes = pango::AttrList::new();

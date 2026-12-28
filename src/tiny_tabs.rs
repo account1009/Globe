@@ -42,6 +42,15 @@ mod imp {
                     place.set_overflow(overflow);
                 }
             }
+            // Chrome shows the button for closing on every tab, and otherwise it is on the one with the pointer.
+            if let Some(close) = children(tab).find(|child| child.has_css_class("tab-close-button")) {
+                let shown = tab.state_flags().intersects(gtk::StateFlags::PRELIGHT | gtk::StateFlags::SELECTED);
+                if chrome && close.opacity() < 1.0 {
+                    close.set_opacity(1.0);
+                } else if !chrome && !shown && close.opacity() == 1.0 {
+                    close.set_opacity(0.0);
+                }
+            }
             if tab.has_css_class("pinned") {
                 return own_allocate(tab, width, height, baseline);
             }
@@ -188,6 +197,9 @@ pub fn allow(bar: &adw::TabBar) {
                     // The card would be behind it.
                     if let Some(close) = children(&tab).find(|child| child.has_css_class("tab-close-button")) {
                         close.set_has_tooltip(false);
+                        close.connect_opacity_notify(|close| if close.opacity() < 1.0 && close.root().is_some_and(|window| window.has_css_class("chrome")) {
+                            close.set_opacity(1.0);
+                        });
                     }
                     card.watch(&tab);
                 }

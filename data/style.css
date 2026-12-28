@@ -34,20 +34,35 @@ window.browser { --tab-color: var(--headerbar-bg-color); }
 window.browser:backdrop { --tab-color: var(--headerbar-backdrop-color); }
 window.incognito { --tab-color: var(--incognito); }
 window.incognito:backdrop { --tab-color: var(--incognito-inactive); }
+/* The colors of Chrome in the dark. An incognito window has its own, to tell it apart. */
+window.browser { --strip-color: var(--shade-color); }
+window.chrome.dark:not(.incognito) { --tab-color: #3c3c3c; --strip-color: #1f2020; }
+window.chrome.dark:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: #3c3c3c; }
+window.chrome.dark:not(.incognito):not(.narrow) .location { background-color: #282828; box-shadow: 0 0 0 1px #1c1c1c; }
+window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button, window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome.dark:not(.incognito):not(.narrow) .location entry { background-color: #282828; }
+window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #333333; }
+window.chrome:not(.narrow) .location .site-menu image { margin: 5px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
+window.chrome:not(.narrow) .location .linked > button.address { padding: 0 12px 0 3px; font-weight: normal; }
+window.chrome:not(.narrow) headerbar > windowhandle > box { padding-top: 6px; padding-bottom: 3px; }
 .incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }
 window.chrome.incognito .top-bar.raised { background-image: none; }
 window.chrome toolbarview > .top-bar:backdrop > windowhandle { filter: none; }
 window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
-.tab-strip { padding: 0 6px; background-color: var(--shade-color); }
-.tab-strip > menubutton, .tab-strip > windowcontrols { margin-top: 3px; margin-bottom: 3px; }
-.tab-strip > menubutton > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 9px; background-color: alpha(currentColor, .1); }
-.tab-strip box > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 99px; background-color: alpha(currentColor, .1); }
-.tab-strip > menubutton > button:hover, .tab-strip box > button:hover { background-color: alpha(currentColor, .17); }
-.tab-strip > menubutton > button:active, .tab-strip > menubutton > button:checked, .tab-strip box > button:active { background-color: alpha(currentColor, .25); }
-.tab-strip box > button { margin: 6px 4px 6px -5px; }
+.tab-strip { padding: 0 6px; background-color: var(--strip-color); }
+.tab-strip > windowcontrols { margin-top: 3px; margin-bottom: 3px; }
+.tab-strip > menubutton { margin: 6px 0; }
+.tab-strip > menubutton > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 9px; background-color: alpha(currentColor, .13); }
+.tab-strip > menubutton > button:hover { background-color: alpha(currentColor, .2); }
+.tab-strip > menubutton > button:active, .tab-strip > menubutton > button:checked { background-color: alpha(currentColor, .25); }
+.tab-strip box > button { min-width: 28px; min-height: 28px; padding: 0; margin: 6px 4px 6px -5px; border-radius: 99px; }
 .tab-strip box > button:dir(rtl) { margin: 6px -5px 6px 4px; }
+.tab-strip box > separator { margin: 12px 0; }
+/* The first tab is as far from the button before it as from the next one, and its curve reaches over that. */
+.tab-strip tabbar { margin-left: -9px; }
+.tab-strip tabbar:dir(rtl) { margin-left: 0; margin-right: -9px; }
 .tab-strip tabbar .box { padding: 0; }
 .tab-strip tabbar tabbox { padding: 6px 10px 0 10px; min-height: 34px; }
+.tab-strip box:not(.with-pinned) > tabbar .pinned tabbox { padding-left: 0; padding-right: 0; }
 .tab-strip tabbar .pinned tabbox:dir(ltr) { padding-right: 0; }
 .tab-strip tabbar .pinned tabbox:dir(rtl) { padding-left: 0; }
 /* The curves of the tab that is shown reach over the space next to it. */

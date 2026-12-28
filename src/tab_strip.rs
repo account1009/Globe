@@ -38,6 +38,7 @@ mod imp {
 
         fn allocate(&self, row: &gtk::Widget, width: i32, height: i32, _: i32) {
             let (Some(bar), Some(button)) = (row.first_child(), row.last_child()) else { return };
+            let line = bar.next_sibling().filter(|line| line != &button);
             let button_width = button.measure(gtk::Orientation::Horizontal, -1).1;
             let least = bar.measure(gtk::Orientation::Horizontal, -1).0;
             let bar_width = wanted(row).min(width - button_width).max(least);
@@ -45,6 +46,9 @@ mod imp {
             let place = |x: i32, width: i32| gtk::Allocation::new(if rtl { row.width() - x - width } else { x }, 0, width, height);
             bar.size_allocate(&place(0, bar_width), -1);
             button.size_allocate(&place(bar_width, button_width), -1);
+            if let Some(line) = line {
+                line.size_allocate(&place(bar_width - ENDS / 2 + 2, 1), -1);
+            }
         }
     }
 
@@ -90,6 +94,8 @@ pub struct TabStrip {
     /// The buttons of the window at both ends.
     controls: [gtk::WindowControls; 2],
     tabs: gtk::Box,
+    /// Between the last tab and the button, unless that tab is the one that is shown.
+    line: gtk::Separator,
 }
 
 impl TabStrip {
@@ -100,11 +106,20 @@ impl TabStrip {
         for property in ["n-pages", "n-pinned-pages"] {
             view.connect_notify_local(Some(property), glib::clone!(#[weak] tabs, move |_, _| tabs.queue_resize()));
         }
+        let line = gtk::Separator::new(gtk::Orientation::Vertical);
+        let update = glib::clone!(#[weak] line, #[weak] tabs, move |view: &adw::TabView| {
+            line.set_opacity(if view.selected_page().is_some_and(|page| view.page_position(&page) == view.n_pages() - 1) { 0.0 } else { 1.0 });
+            if view.n_pinned_pages() > 0 { tabs.add_css_class("with-pinned") } else { tabs.remove_css_class("with-pinned") }
+        });
+        for property in ["n-pages", "n-pinned-pages", "selected-page"] {
+            view.connect_notify_local(Some(property), { let update = update.clone(); move |view, _| update(view) });
+        }
+        view.connect_page_reordered(move |view, _, _| update(view));
         let root = gtk::Box::builder().css_classes(["tab-strip"]).visible(false).build();
         root.append(&controls[0]);
         root.append(&tabs);
         root.append(&controls[1]);
-        Self { root, controls, tabs }
+        Self { root, controls, tabs, line }
     }
 
     pub fn show_controls(&self, show: bool) {
@@ -115,11 +130,13 @@ impl TabStrip {
     pub fn fill(&self, list: &impl IsA<gtk::Widget>, bar: &adw::TabBar, new_tab: &gtk::Button) {
         self.root.insert_child_after(list, Some(&self.controls[0]));
         self.tabs.append(bar);
+        self.tabs.append(&self.line);
         self.tabs.append(new_tab);
     }
     pub fn empty(&self, list: &impl IsA<gtk::Widget>, bar: &adw::TabBar, new_tab: &gtk::Button) {
         self.root.remove(list);
         self.tabs.remove(bar);
+        self.tabs.remove(&self.line);
         self.tabs.remove(new_tab);
     }
 }

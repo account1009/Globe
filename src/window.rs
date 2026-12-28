@@ -187,7 +187,7 @@ impl Window {
 
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&tabs));
-        let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::RaisedBorder).bottom_bar_style(adw::ToolbarStyle::RaisedBorder).build();
+        let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::RaisedBorder).bottom_bar_style(adw::ToolbarStyle::RaisedBorder).css_classes(["browser"]).build();
         let strip = TabStrip::new(&tabs);
         let bar_place = adw::Bin::builder().child(&bar).build();
         toolbar.add_top_bar(&strip.root);
@@ -209,17 +209,17 @@ impl Window {
             .default_width(store::number("window-width", 1100) as i32).default_height(store::number("window-height", 760) as i32)
             .width_request(320).height_request(294).build();
         window.add_css_class("browser");
+        let style = adw::StyleManager::default();
+        let update = glib::clone!(#[weak] window, move |style: &adw::StyleManager| {
+            if style.is_dark() { window.add_css_class("dark") } else { window.remove_css_class("dark") }
+        });
+        update(&style);
+        // The window's signals go away with it, those of the style manager do not.
+        let handler = style.connect_dark_notify(update);
+        let handler = RefCell::new(Some(handler));
+        window.connect_destroy(move |_| if let Some(handler) = handler.take() { style.disconnect(handler) });
         if private {
             window.add_css_class("incognito");
-            let style = adw::StyleManager::default();
-            let update = glib::clone!(#[weak] window, move |style: &adw::StyleManager| {
-                if style.is_dark() { window.add_css_class("dark") } else { window.remove_css_class("dark") }
-            });
-            update(&style);
-            // The window's signals go away with it, those of the style manager do not.
-            let handler = style.connect_dark_notify(update);
-            let handler = RefCell::new(Some(handler));
-            window.connect_destroy(move |_| if let Some(handler) = handler.take() { style.disconnect(handler) });
         } else if store::flag("window-maximized", false) {
             window.maximize();
         }
@@ -628,6 +628,7 @@ impl Window {
                 self.location.take_reload();
             }
         }
+        self.location.set_whole(beside);
         self.strip.root.set_visible(beside);
         let controls = !narrow && !self.window.is_fullscreen();
         self.strip.show_controls(controls);
