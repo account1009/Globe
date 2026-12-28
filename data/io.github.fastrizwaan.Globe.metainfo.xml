@@ -76,6 +76,14 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.1" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Globe is also there for 64-bit ARM processors (aarch64)</li>
+          <li>The preview of a tab appears after a moment instead of at once, sooner on narrow tabs. It has a border, and some space above it</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-28">
       <description>
         <ul>

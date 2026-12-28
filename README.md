@@ -52,18 +52,18 @@ The engine is young. Expect pages that look wrong or do not work, and keep anoth
 
 ## Install
 
-Both packages are for 64-bit Intel and AMD processors, and are on the
-[releases page](https://github.com/fastrizwaan/Globe/releases).
+Both packages are on the [releases page](https://github.com/fastrizwaan/Globe/releases): `x86_64` for 64-bit Intel and AMD
+processors, and `aarch64` for 64-bit ARM.
 
 **Flatpak**, which gets the GNOME 51 runtime from Flathub if you do not have it:
 
-    ./install.sh Globe-*-x86_64.flatpak         # or: flatpak install --user ./Globe-*-x86_64.flatpak
+    ./install.sh Globe-*.flatpak                # or: flatpak install --user ./Globe-*.flatpak
     flatpak run io.github.fastrizwaan.Globe
 
 **AppImage**, for systems with glibc 2.39 or newer, such as Ubuntu 24.04 and Fedora 40:
 
-    chmod +x Globe-*-x86_64.AppImage
-    ./Globe-*-x86_64.AppImage
+    chmod +x Globe-*.AppImage
+    ./Globe-*.AppImage
 
 Neither updates the engine by itself. Its fixes, security fixes included, only arrive with a new version of Globe.
 
@@ -113,8 +113,8 @@ This needs flatpak, flatpak-builder, Python and git. The compilers come from the
 
     scripts/setup-engine.sh --get-engine         # once: gets the engine and its source, generates headers
     packaging/flatpak/build.sh --install         # builds the flatpak and installs it for you
-    packaging/flatpak/build.sh --bundle          # makes build/Globe-x86_64.flatpak
-    packaging/appimage/build.sh                  # makes build/Globe-x86_64.AppImage
+    packaging/flatpak/build.sh --bundle          # makes build/Globe-<processor>.flatpak
+    packaging/appimage/build.sh                  # makes build/Globe-<processor>.AppImage
 
 The flatpak is described in `packaging/flatpak/io.github.fastrizwaan.Globe.yml`, which `flatpak-builder` can also be used
 with directly, once `scripts/setup-engine.sh` has run.
