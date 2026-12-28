@@ -76,6 +76,17 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.4" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Quick flicks on a touchscreen or touchpad add up, like pushes of a wheel, so that you get far on a long page. Slow scrolling stays as exact as before</li>
+          <li>Quick turns of the mouse wheel also scroll further. Preferences can turn this off</li>
+          <li>Pages move more evenly while you scroll</li>
+          <li>Cookies and data of incognito windows are forgotten when the last of them closes. Before, they stayed until Globe was closed</li>
+          <li>A closed window gives its memory back</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-12-28">
       <description>
         <ul>
