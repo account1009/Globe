@@ -1,0 +1,17 @@
+# With a finger, on a screen of a phone's size.
+wait 5
+shot start
+swipe 200 500 200 150
+wait 1.5
+shot swiped_up
+swipe 200 200 200 600
+wait 1.5
+shot swiped_down
+swipe 200 200 200 600
+wait 1.5
+tap 60 14
+wait 2
+shot tapped_link
+tap 210 738
+wait 1.5
+shot tapped_tabs

@@ -2,7 +2,7 @@
 """Drives Globe on a private headless GNOME display, with real input and screenshots.
 
 usage: desktop.py <output folder> <steps file> [globe arguments...]
-Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | shot name | size W H | sh command
+Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | text ... | key accel | scroll N | tap X Y | swipe X Y X Y | shot name | size W H | sh command
 """
 import os, re, subprocess, sys, time
 import gi
@@ -76,6 +76,8 @@ try:
         t = Gdk.MemoryTexture.new(w, h, Gdk.MemoryFormat.R8G8B8, GLib.Bytes.new(m.data), m.size // h)
         t.save_to_png(f'{out}/{n}.png')
     key(0xffe1, True); key(0xffe1, False) # mutter drops the first key while it sets up the keyboard
+    if 'touch' in name_of_steps: # and the first finger, too
+        rdcall('NotifyTouchDown', '(sudd)', stream, 0, 1., 1.); rdcall('NotifyTouchUp', '(u)', 0)
     for x in (5., 9.): rdcall('NotifyPointerMotionAbsolute', '(sdd)', stream, x, 5.); time.sleep(.1)
     mods = {'ctrl': 0xffe3, 'shift': 0xffe1, 'alt': 0xffe9, 'super': 0xffeb}
     for line in steps:
@@ -93,6 +95,12 @@ try:
             rdcall('NotifyPointerMotionAbsolute', '(sdd)', stream, x1, y1); time.sleep(.1); rdcall('NotifyPointerButton', '(ib)', 0x110, True)
             for i in range(1, 61): rdcall('NotifyPointerMotionAbsolute', '(sdd)', stream, x1 + (x2 - x1) * i / 60, y1 + (y2 - y1) * i / 60); time.sleep(.016)
             rdcall('NotifyPointerButton', '(ib)', 0x110, False); time.sleep(.1)
+        elif cmd in ('tap', 'swipe'): # a finger, which goes from one place to another in a swipe
+            x1, y1, x2, y2 = [float(v) * scale for v in (rest.split() * 2)[:4]]
+            rdcall('NotifyTouchDown', '(sudd)', stream, 0, x1, y1); time.sleep(.06)
+            for i in range(1, 21) if cmd == 'swipe' else ():
+                rdcall('NotifyTouchMotion', '(sudd)', stream, 0, x1 + (x2 - x1) * i / 20, y1 + (y2 - y1) * i / 20); time.sleep(.016)
+            rdcall('NotifyTouchUp', '(u)', 0); time.sleep(.1)
         elif cmd == 'scroll': rdcall('NotifyPointerAxisDiscrete', '(ui)', 0, int(rest)); time.sleep(.1)
         elif cmd == 'text':
             for ch in rest: s = Gdk.unicode_to_keyval(ord(ch)); key(s, True); key(s, False)
