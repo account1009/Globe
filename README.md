@@ -66,27 +66,29 @@ settings.
 
 ![A website in the Chrome style, dark](screenshots/chrome-dark.png)
 
-| The settings of a website | The list of tabs |
+| 28 open tabs, with the preview of one | The start page, with bookmarks |
 | --- | --- |
-| ![The panel of a website in the Chrome style](screenshots/chrome-dark-website.png) | ![The list of tabs in the Chrome style](screenshots/chrome-dark-tab-list.png) |
+| ![28 open tabs in the Chrome style, dark](screenshots/chrome-dark-tabs.png) | ![The start page in the Chrome style, dark](screenshots/chrome-dark-new-tab.png) |
+| **The panel of a website** | **The list of tabs** |
+| ![The panel of a website in the Chrome style, dark](screenshots/chrome-dark-website.png) | ![The list of tabs in the Chrome style, dark](screenshots/chrome-dark-tab-list.png) |
+| **A website, light** | **The start page, light** |
+| ![A website in the Chrome style, light](screenshots/chrome-light.png) | ![The start page in the Chrome style, light](screenshots/chrome-light-new-tab.png) |
 
-### The GNOME style, dark
+### The GNOME style
 
-![36 open tabs, with the preview of one](screenshots/dark.png)
+![28 open tabs in the GNOME style, dark, with the preview of one](screenshots/dark.png)
 
-| The websites visited most | The list of tabs |
+| The start page, with bookmarks | The list of tabs |
 | --- | --- |
-| ![The start page in the dark style](screenshots/dark-new-tab.png) | ![The list of tabs in the dark style](screenshots/dark-tab-list.png) |
+| ![The start page in the GNOME style, dark](screenshots/dark-new-tab.png) | ![The list of tabs in the GNOME style, dark](screenshots/dark-tab-list.png) |
+| **A website, light** | **28 open tabs, light** |
+| ![A website in the GNOME style, light](screenshots/page.png) | ![28 open tabs in the GNOME style, light](screenshots/tabs.png) |
+| **The start page, light** | **The overview of all tabs** |
+| ![The start page in the GNOME style, light](screenshots/new-tab.png) | ![The overview of all tabs](screenshots/overview.png) |
 
-### The GNOME style, light
+### Preferences
 
-![36 open tabs in the light style](screenshots/tabs.png)
-
-| A website | The websites visited most |
-| --- | --- |
-| ![A website in Globe](screenshots/page.png) | ![The start page](screenshots/new-tab.png) |
-| **The overview of all tabs** | **Preferences** |
-| ![The overview of all tabs](screenshots/overview.png) | ![Preferences](screenshots/preferences.png) |
+![Preferences, with the style at the top](screenshots/preferences.png)
 
 ## Install
 
