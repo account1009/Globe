@@ -135,6 +135,7 @@ impl Window {
         let bottom_buttons = gtk::Revealer::builder().child(&bottom).transition_type(gtk::RevealerTransitionType::SlideUp).visible(false).reveal_child(true).build();
 
         let find_entry = gtk::SearchEntry::builder().placeholder_text("Find in page").width_chars(8).max_width_chars(32).hexpand(true).build();
+        shortcuts::keep_from(&find_entry);
         let find_count = gtk::Label::builder().css_classes(["dim-label", "numeric"]).width_chars(9).build();
         let find_case = gtk::ToggleButton::builder().label("Aa").tooltip_text("Match Case").build();
         let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The sidebar with the bookmarks, and the dialogs with the history and the downloads.
-use crate::{app, downloads, engine, store::{self, Page}, window::Window};
+use crate::{app, downloads, engine, store::{self, Page}, window::Window, shortcuts};
 use adw::prelude::*;
 use gtk::glib;
 use std::{cell::RefCell, rc::Rc};
@@ -52,6 +52,7 @@ impl Bookmarks {
         header.pack_start(&edit);
         header.pack_end(&gtk::Button::builder().icon_name("sidebar-show-right-symbolic").tooltip_text("Close").action_name("win.bookmarks").build());
         let search = gtk::SearchEntry::builder().placeholder_text("Search bookmarks").margin_start(12).margin_end(12).build();
+        shortcuts::keep_from(&search);
         let (stack, list) = list_stack("starred-symbolic", "No Bookmarks", "Bookmarked pages will appear here");
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&gtk::Label::builder().label("Bookmarks").css_classes(["title-1"]).margin_top(12).margin_bottom(12).build());
@@ -175,6 +176,7 @@ fn show_list(window: &Window, what: ListDialog) -> (adw::Dialog, gtk::Box, Rc<dy
     let dialog = adw::Dialog::builder().title(what.title).content_width(600).content_height(640).build();
     let header = adw::HeaderBar::new();
     let search = gtk::SearchEntry::builder().placeholder_text(what.search).hexpand(true).build();
+    shortcuts::keep_from(&search);
     let clamp = adw::Clamp::builder().maximum_size(560).child(&search).margin_start(12).margin_end(12).margin_bottom(6).build();
     let (stack, list) = list_stack(what.icon, what.none, what.empty);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);

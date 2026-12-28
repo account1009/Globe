@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The button with the open tabs of all windows, those that were closed recently, and a search in both.
-use crate::{app, engine, tab::Tab, window::Window};
+use crate::{app, engine, tab::Tab, window::Window, shortcuts};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::RefCell, rc::Rc};
@@ -42,6 +42,7 @@ impl TabList {
         sections.append(&nothing);
         let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(560).child(&sections).build();
         let search = gtk::SearchEntry::builder().placeholder_text("Search Tabs").build();
+        shortcuts::keep_from(&search);
         let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).width_request(340).build();
         content.append(&search);
         content.append(&scroll);

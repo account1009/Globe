@@ -122,6 +122,7 @@ impl Location {
 
         let entry = gtk::Entry::builder().placeholder_text(PLACEHOLDER).hexpand(true).input_purpose(gtk::InputPurpose::Url)
             .input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::NO_EMOJI).build();
+        shortcuts::keep_from(&entry);
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(400).child(&list).build();
         let popover = gtk::Popover::builder().child(&scroller).autohide(false).has_arrow(false).position(gtk::PositionType::Bottom).css_classes(["menu", "suggestions"]).build();
@@ -250,7 +251,8 @@ impl Location {
             self.root.set_visible_child_name("edit");
         }
         self.entry.grab_focus();
-        self.entry.select_region(0, -1);
+        // The cursor is at the start, so that a long address shows the website and not its end.
+        self.entry.select_region(-1, 0);
     }
 
     pub fn leave(&self) {

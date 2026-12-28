@@ -88,6 +88,13 @@ pub fn action(key: gdk::Key, state: gdk::ModifierType) -> Option<&'static str> {
     find(key, state).map(|shortcut| shortcut.1)
 }
 
+/// Text fields of GTK change their direction with Ctrl+Shift+T, which has to reopen a tab instead.
+pub fn keep_from(entry: &impl IsA<gtk::Editable>) {
+    if let Some(text) = entry.delegate() {
+        text.upcast_ref::<gtk::Widget>().action_set_enabled("misc.toggle-direction", false);
+    }
+}
+
 /// Handles the shortcuts wherever in the window the focus is, once the focused widget made no use of the key.
 pub fn add_to(window: &impl IsA<gtk::Widget>) {
     let keys = gtk::EventControllerKey::new();
