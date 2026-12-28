@@ -76,6 +76,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.3" date="2026-12-28">
+      <description>
+        <ul>
+          <li>On a scaled screen, such as that of a phone, a page moves as far as the finger, and no longer too far. Touchpads and mouse wheels also scroll as far as on other screens</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-28">
       <description>
         <ul>
