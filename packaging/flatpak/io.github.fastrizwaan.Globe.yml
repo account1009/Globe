@@ -17,8 +17,6 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   - --filesystem=xdg-download:create
-  # To take over what the user had before Globe got its name.
-  - --filesystem=~/.var/app/io.github.fastrizwaan.GoBird/data/gobird:ro
 
 build-options:
   append-path: /usr/lib/sdk/llvm22/bin:/usr/lib/sdk/rust-stable/bin

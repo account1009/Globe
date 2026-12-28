@@ -8,8 +8,8 @@ A web browser for GNOME, on the engine of [Ladybird](https://ladybird.org).
 - **The interface is Globe's own.** It is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its
   layout follows GNOME Web 51, but it contains none of GNOME Web's code.
 
-Globe was called GoBird before version 0.3.0. When it starts for the first time, it takes over your bookmarks, history,
-tabs and settings from GoBird.
+Globe was called GoBird before version 0.3.0. The two are separate apps, so Globe starts without the bookmarks, history and
+tabs of GoBird.
 
 Globe is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.
 
