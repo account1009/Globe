@@ -76,6 +76,18 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.5" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Extensions made for Firefox work, with their buttons, popups, menus and shortcuts. Download one from addons.mozilla.org and choose Install</li>
+          <li>The extension uBlock Origin stops the ads in YouTube videos, once it has updated its lists</li>
+          <li>Preferences can block ads and trackers on other websites, without an extension</li>
+          <li>The keyboard shortcuts can be changed, in the preferences or in a text file</li>
+          <li>New tabs can open a website that you choose</li>
+          <li>Websites show their mobile version on phones</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.4" date="2026-12-28">
       <description>
         <ul>
