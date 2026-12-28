@@ -24,7 +24,7 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
   into order, and choose the columns, rows, sizes and a background image. Or have any website for new tabs
 - **Two styles**: that of GNOME, or tabs, sizes and colors like those of Chrome. Choose in Preferences, Application Style
 - **Shortcuts that you can change**, in the preferences or in a text file that you can copy to another computer
-- **Extensions** made for Firefox, such as uBlock Origin, with their buttons, popups, menus and shortcuts
+- **Extensions** made for Firefox (experimental), such as uBlock Origin, with their buttons, popups, menus and shortcuts
 - A blocker for ads and trackers, which you can turn on in the preferences. It does not stop the ads in YouTube videos,
   but uBlock Origin does
 - Mobile websites on phones
@@ -39,6 +39,14 @@ The engine is young. Expect pages that look wrong or do not work, and keep anoth
 
 ### Extensions
 
+**Extensions are experimental.** They are made for Firefox. Many work, some do not, and themes never do.
+
+Tested in Globe: **uBlock Origin**. Globe says so when you install one that is not tested.
+
+If another one fails, check that it works in Firefox, and then
+[report it with this form](https://github.com/fastrizwaan/Globe/issues/new?template=extension.yml). Globe can fix its buttons,
+popups, menus and installation. The rest is the work of the engine, so such reports are collected for Ladybird.
+
 “Extensions → Get Extensions” in the main menu opens [addons.mozilla.org](https://addons.mozilla.org). Open an extension
 there, choose “Download file” below the big button, and then “Install” in the message that appears. “Manage Extensions”
 lists what is installed, and also installs files.
@@ -47,7 +55,7 @@ An extension runs in incognito windows only if you allow it there.
 Against the ads in YouTube videos, take uBlock Origin, not uBlock Origin Lite, which lets some through. Give it a few
 minutes after the installation to update its lists. Until then, YouTube may still show ads.
 
-Not every extension works, and themes do not. Sidebars are missing, and extensions get nothing from your bookmarks, history and closed tabs.
+Sidebars are missing, and extensions get nothing from your bookmarks, history and closed tabs.
 Globe installs extensions that Mozilla signed. For others, turn on “Allow unsigned extensions” in the engine's own
 settings.
 
@@ -60,6 +68,14 @@ settings.
 | The websites visited most | The list of tabs |
 | --- | --- |
 | ![The start page in the dark style](screenshots/dark-new-tab.png) | ![The list of tabs in the dark style](screenshots/dark-tab-list.png) |
+
+### The Chrome style
+
+![A website in the Chrome style, dark](screenshots/chrome-dark.png)
+
+| The settings of a website | The list of tabs |
+| --- | --- |
+| ![The panel of a website in the Chrome style](screenshots/chrome-dark-website.png) | ![The list of tabs in the Chrome style](screenshots/chrome-dark-tab-list.png) |
 
 ### Light
 

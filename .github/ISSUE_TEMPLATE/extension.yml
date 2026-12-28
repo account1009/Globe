@@ -1,0 +1,41 @@
+name: An extension does not work
+description: Report an extension made for Firefox that fails in Globe
+title: "Extension: "
+labels: ["extension"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Extensions are experimental in Globe. Please look for the name of the extension in the open issues first, and add to the one that is there.
+        Globe can fix buttons, popups, menus and installation. The rest is the work of the Ladybird engine, which Globe does not change. Such reports are kept here as known problems.
+  - type: input
+    id: extension
+    attributes:
+      label: Extension and its version
+      description: Its page on addons.mozilla.org helps too
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What fails?
+      description: What you did, what you expected, and what happened
+    validations:
+      required: true
+  - type: dropdown
+    id: firefox
+    attributes:
+      label: Does the same work in Firefox?
+      options:
+        - "Yes"
+        - "No"
+        - I have not tried
+    validations:
+      required: true
+  - type: input
+    id: globe
+    attributes:
+      label: Version of Globe
+      description: Main menu, About Globe. Say too whether it is the Flatpak, the AppImage or the tarball
+    validations:
+      required: true

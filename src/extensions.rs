@@ -500,6 +500,9 @@ fn add_groups(content: &gtk::Box, groups: &Value) {
     }
 }
 
+/// The extensions that were tried in Globe and work, by the names that Mozilla signed. The README lists them too.
+const TESTED: [&str; 1] = ["uBlock Origin"];
+
 /// Asks whether an extension is to be installed, or may do more than it could. Nothing happens unless the user says so.
 pub fn ask(event: Event) {
     let (id, installs, signed, updates) = (event.id, event.a != 0, event.b != 0, event.c != 0);
@@ -530,6 +533,10 @@ pub fn ask(event: Event) {
     all.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(280).child(&content).build());
     if let Some(notice) = line("notice") {
         all.append(&gtk::Label::builder().label(notice).xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
+    }
+    if installs && !updates && !(signed && TESTED.iter().any(|name| event.text().contains(&format!("“{name}”")))) {
+        let note = "Extensions are experimental, and this one has not been tested in Globe. It was made for Firefox, and may not work here.";
+        all.append(&gtk::Label::builder().label(note).xalign(0.0).wrap(true).css_classes(["warning"]).build());
     }
     if installs && !signed {
         let trust = gtk::CheckButton::builder().label("I trust this extension").build();

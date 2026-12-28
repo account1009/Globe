@@ -109,7 +109,7 @@ fn menu_button() -> gtk::MenuButton {
         &[("Pr_eferences", "app.preferences"), ("_Keyboard Shortcuts", "app.shortcuts"), ("_About Globe", "app.about")],
     ]);
     if let Some(library) = main.item_link(1, gio::MENU_LINK_SECTION).and_downcast::<gio::Menu>() {
-        library.append_submenu(Some("E_xtensions"), &menu(&[&[("_Get Extensions", "win.get-extensions"), ("_Manage Extensions", "win.extensions")]]));
+        library.append_submenu(Some("E_xtensions (Experimental)"), &menu(&[&[("_Get Extensions", "win.get-extensions"), ("_Manage Extensions", "win.extensions")]]));
     }
     gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main Menu").menu_model(&main).build()
 }
