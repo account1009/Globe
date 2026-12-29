@@ -1,0 +1,19 @@
+# After the first tab was moved, the ones that are opened still look like the others.
+wait 4.5
+key ctrl+t
+wait 1
+key ctrl+t
+wait 1
+key alt+1
+wait .5
+key ctrl+shift+Page_Down
+wait 1
+shot moved
+key ctrl+t
+wait 1
+key ctrl+t
+wait 1.5
+shot opened
+key alt+1
+wait 1
+shot first

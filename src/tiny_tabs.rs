@@ -179,9 +179,10 @@ pub fn allow(bar: &adw::TabBar) {
         if widget.css_name() != "tabbox" {
             return children(widget).for_each(|child| find_boxes(&child, bar, card));
         }
-        let (tabs, card) = (widget.observe_children(), card.clone());
-        tabs.connect_items_changed(move |tabs, position, _, added| {
-            for child in (position..position + added).filter_map(|i| tabs.item(i).and_downcast::<gtk::Widget>()) {
+        let (tabs, card, place) = (widget.observe_children(), card.clone(), widget.downgrade());
+        tabs.connect_items_changed(move |_, _, _, added| {
+            // GTK counts wrong once the first tab was moved, so what it says is at the position can be another tab.
+            for child in place.upgrade().filter(|_| added > 0).iter().flat_map(children) {
                 if child.css_name() == "tabboxchild" && let Some(tab) = child.first_child().filter(|tab| tab.layout_manager().is_none()) {
                     tab.set_layout_manager(Some(glib::Object::new::<Layout>()));
                     tab.connect_state_flags_changed(|tab, before| {
