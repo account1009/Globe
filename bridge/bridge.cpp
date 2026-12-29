@@ -581,6 +581,11 @@ public:
         if (event.type == Web::KeyEvent::Type::KeyDown)
             Event(GB_EVENT_KEY_UNHANDLED, id).id(input_id).send();
     }
+    virtual void view_finish_handling_mouse_event(u64 id, u64, Web::MouseEvent event, Web::EventResult result) override
+    {
+        if (result == Web::EventResult::NothingToScroll && event.wheel_delta_x != 0)
+            Event(GB_EVENT_NOTHING_TO_SCROLL, id).nums(event.wheel_delta_x < 0 ? -1 : 1).send();
+    }
 
     // ^HubClient: dialogs
     virtual void view_request_alert(u64 id, Utf16String message) override { Event(GB_EVENT_ALERT, id).s1(narrow(message)).send(); }

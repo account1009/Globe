@@ -325,6 +325,8 @@ window.edge:not(.narrow):not(.fullscreen) .page-place { margin: 1px 4px 4px 4px;
 .page-corner.top.right { background-image: radial-gradient(circle at 0 100%, transparent 5.5px, var(--tab-color) 6.5px); }
 .page-corner.bottom.left { background-image: radial-gradient(circle at 100% 0, transparent 5.5px, var(--tab-color) 6.5px); }
 .page-corner.bottom.right { background-image: radial-gradient(circle at 0 0, transparent 5.5px, var(--tab-color) 6.5px); }
+.swipe-sign { min-width: 40px; min-height: 40px; border-radius: 99px; }
+.swipe-sign.enough { color: var(--accent-fg-color); background-color: var(--accent-bg-color); }
 .link-status { padding: 4px 10px; border-radius: 0 9px 0 0; font-size: smaller; }
 button.site { padding: 18px 12px; }
 button.site.bookmark { padding: 0; }
@@ -353,8 +355,6 @@ window.incognito .top-bar.raised {
   background-repeat: no-repeat;
 }
 
-/* Round corners below the page would cut it, and GTK would have to draw all of it for each frame. */
-window.browser.csd { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 
 label.extension-badge { font-size: 8px; font-weight: bold; min-width: 6px; min-height: 0; padding: 0 3px; margin: 0 -7px -6px 0; border-radius: 6px; background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
 popover.extension-list > contents { padding: 6px; }

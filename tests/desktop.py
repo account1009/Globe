@@ -2,7 +2,7 @@
 """Drives Globe on a private headless GNOME display, with real input and screenshots.
 
 usage: desktop.py <output folder> <steps file> [globe arguments...]
-Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | fling X Y X Y steps S | text ... | key accel | scroll N | flick N [rest] | tap X Y | swipe X Y X Y [rest] | pinch X Y | shot name | size W H | sh command
+Steps, one per line: wait S | move X Y | click X Y [button] | drag X Y X Y | fling X Y X Y steps S | text ... | key accel | scroll N | flick N [rest] | sideways N [rest] [stay] | fingers X,Y*N ... | tap X Y | swipe X Y X Y [rest] | pinch X Y | shot name | size W H | sh command
 """
 import os, re, subprocess, sys, time
 import gi
@@ -95,6 +95,17 @@ try:
             p = [float(v) for v in rest.split()] + [0]
             for i in range(8): rdcall('NotifyPointerAxis', '(ddu)', 0., p[0] / 8, 4); time.sleep(.012)
             time.sleep(p[1]); rdcall('NotifyPointerAxis', '(ddu)', 0., 0., 5)
+        elif cmd == 'sideways': # two fingers on a touchpad, which go some way in 16 steps, and stay for a while
+            p = [float(v) for v in rest.split() if v != 'stay'] + [0]
+            for i in range(16): rdcall('NotifyPointerAxis', '(ddu)', p[0] / 16, 0., 4); time.sleep(.016)
+            if len(p) > 2: time.sleep(p[1])
+            if rest.endswith('stay'): continue
+            rdcall('NotifyPointerAxis', '(ddu)', 0., 0., 5)
+        elif cmd == 'fingers': # two fingers on a touchpad, step by step: 3,1 0,20*15
+            for part in rest.split():
+                way, _, times = part.partition('*'); dx, dy = (float(v) for v in way.split(','))
+                for i in range(int(times or 1)): rdcall('NotifyPointerAxis', '(ddu)', dx, dy, 4); time.sleep(.016)
+            rdcall('NotifyPointerAxis', '(ddu)', 0., 0., 5)
         elif cmd == 'drag': # with the left button, from one place to another
             x1, y1, x2, y2 = (float(v) * scale for v in rest.split())
             rdcall('NotifyPointerMotionAbsolute', '(sdd)', stream, x1, y1); time.sleep(.1); rdcall('NotifyPointerButton', '(ib)', 0x110, True)

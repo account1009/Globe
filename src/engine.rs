@@ -35,7 +35,7 @@ kinds! {
     SetClipboard ReadClipboard SetClipboardItem Notification NotificationClose Error InputMethod Validation
     SearchSuggestions Quit Settings Disconnected FrameRetired Discard
     ExtensionIcon Extensions ExtensionShortcuts PopupOpen PopupResize PopupShow PopupClose ExtensionPrompt ExtensionPromptClose
-    ExtensionNotice ChooseExtension WindowRequest
+    ExtensionNotice ChooseExtension WindowRequest NothingToScroll
 }
 
 pub const LOADING: i64 = 1;

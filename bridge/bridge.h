@@ -73,6 +73,7 @@ typedef enum {
     GB_EVENT_EXTENSION_NOTICE, /* s1 title, s2 text */
     GB_EVENT_CHOOSE_EXTENSION, /* the user wants to install one from a file */
     GB_EVENT_WINDOW_REQUEST,   /* id, s1 JSON: what an extension wants done with tabs and windows */
+    GB_EVENT_NOTHING_TO_SCROLL, /* a -1 or 1: fingers on a touchpad go left or right, which nothing in the page wants */
 } GbEventKind;
 
 enum { GB_STATE_LOADING = 1, GB_STATE_BACK = 2, GB_STATE_FORWARD = 4, GB_STATE_CRASHED = 8, GB_STATE_AUDIO = 16, GB_STATE_MUTED = 32 };

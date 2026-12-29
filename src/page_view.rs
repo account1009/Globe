@@ -18,6 +18,11 @@ const PAGE_END_WAIT: Duration = Duration::from_millis(400);
 const PREVIEW_WIDTH: f32 = 480.0;
 /// For what a page does with a tap, such as to put the cursor into a text field.
 const TAP_WAIT: Duration = Duration::from_millis(200);
+/// The radius of the corners of a window.
+const CORNER: f64 = 15.0;
+/// How far fingers move on a touchpad to go back or forward, and until it is clear that they go sideways.
+const SWIPE: f64 = 150.0;
+const SWIPE_BEGINS: f64 = 10.0;
 const RESIZE_WAIT: Duration = Duration::from_millis(100);
 const REPAINT_WAIT: Duration = Duration::from_millis(500);
 const BUFFER_WAIT: Duration = Duration::from_millis(30);
@@ -25,6 +30,13 @@ const REPAINT_TRIES: u32 = 6;
 const FRAME_RATE: f64 = 60.0;
 /// The frame rate while a page is late to show its new size.
 const LATE_FRAME_RATE: f64 = 1.0;
+
+/// Two fingers on a touchpad that are about to go back or forward, and how much of the way they have done, up to 1.
+#[derive(Clone, Copy)]
+pub struct Swipe {
+    pub back: bool,
+    pub way: f64,
+}
 
 mod imp {
     use super::*;
@@ -62,6 +74,13 @@ mod imp {
         pub sent_keys: RefCell<VecDeque<(u64, u32, gdk::ModifierType)>>,
         pub next_input: Cell<u64>,
         pub on_shortcut: RefCell<Option<Box<dyn Fn(u32, gdk::ModifierType)>>>,
+        /// How far the fingers on the touchpad have gone, if there are any.
+        pub fingers: Cell<Option<(f64, f64)>>,
+        /// Whether they may go back or forward.
+        pub swipe_offer: Cell<Option<bool>>,
+        /// What the fingers on the touchpad do, when it is not scrolling.
+        pub swipe: Cell<Option<Swipe>>,
+        pub on_swipe: RefCell<Option<Box<dyn Fn(Option<Swipe>)>>>,
         pub on_frame: RefCell<Option<Box<dyn Fn()>>>,
         /// Hands frames to the compositor of the desktop where that is possible, rather than drawing them into the window.
         pub offload: gtk::GraphicsOffload,
@@ -134,6 +153,8 @@ mod imp {
                 snapshot.append_color(&gdk::RGBA::new(shade, shade, shade, 1.0), &graphene::Rect::new(2.0, 2.0, 1.0, 1.0));
             }
             self.parent_snapshot(snapshot);
+            let (page, height) = (self.obj(), self.obj().height() as f32);
+            page.draw_frame(snapshot, height - page.strip_height(), height);
         }
 
         fn map(&self) {
@@ -201,27 +222,13 @@ mod canvas {
             let widget = self.obj();
             let (width, height) = (widget.width() as f32, widget.height() as f32);
             let Some(page) = widget.ancestor(PageView::static_type()).and_downcast::<PageView>() else { return };
-            let Some(frame) = page.imp().frame.borrow().clone() else {
+            if page.imp().frame.borrow().is_none() {
                 if let Some(preview) = &*page.imp().preview.borrow() {
                     snapshot.append_texture(preview, &graphene::Rect::new(0.0, 0.0, width, height));
                 }
                 return;
-            };
-            // A frame keeps its size until the page has painted one of the new size, rather than being stretched.
-            let scale = page.scale() as f32;
-            // With a fractional scale the page can begin between two pixels of the screen, which would blur it.
-            if let Some(native) = widget.native()
-                && let Some(origin) = widget.compute_point(&native, &graphene::Point::zero())
-            {
-                let (left, top) = native.surface_transform();
-                let shift = |at: f64| (((at * scale as f64).round() - at * scale as f64) / scale as f64) as f32;
-                snapshot.translate(&graphene::Point::new(shift(origin.x() as f64 + left), shift(origin.y() as f64 + top)));
             }
-            let bounds = graphene::Rect::new(0.0, 0.0, frame.texture.width() as f32 / scale, frame.texture.height() as f32 / scale);
-            let painted = graphene::Rect::new(0.0, 0.0, (frame.width as f32 / scale).min(width), (frame.height as f32 / scale).min(height));
-            snapshot.push_clip(&painted);
-            snapshot.append_texture(&frame.texture, &bounds);
-            snapshot.pop();
+            page.draw_frame(snapshot, 0.0, height - page.strip_height());
         }
     }
 }
@@ -271,6 +278,52 @@ fn button_bit(button: u32) -> u32 {
 }
 
 impl PageView {
+    /// The surface that the page is on, and where it is there.
+    fn place(&self) -> Option<(gtk::Native, f64, f64)> {
+        let native = self.native()?;
+        let origin = self.compute_point(&native, &graphene::Point::zero())?;
+        let (left, top) = native.surface_transform();
+        Some((native, origin.x() as f64 + left, origin.y() as f64 + top))
+    }
+
+    /// Draws what the last frame has between these two heights.
+    fn draw_frame(&self, snapshot: &gtk::Snapshot, top: f32, bottom: f32) {
+        let Some(frame) = self.imp().frame.borrow().clone() else { return };
+        // A frame keeps its size until the page has painted one of the new size, rather than being stretched.
+        let scale = self.scale();
+        let size = |length: i32| (length as f64 / scale) as f32;
+        let (width, bottom) = (size(frame.width as i32).min(self.width() as f32), size(frame.height as i32).min(bottom));
+        if bottom <= top {
+            return;
+        }
+        snapshot.save();
+        // With a fractional scale the page can begin between two pixels of the screen, which would blur it.
+        if let Some((_, x, y)) = self.place() {
+            let shift = |at: f64| (((at * scale).round() - at * scale) / scale) as f32;
+            snapshot.translate(&graphene::Point::new(shift(x), shift(y)));
+        }
+        snapshot.push_clip(&graphene::Rect::new(0.0, top, width, bottom - top));
+        snapshot.append_texture(&frame.texture, &graphene::Rect::new(0.0, 0.0, size(frame.texture.width()), size(frame.texture.height())));
+        snapshot.pop();
+        snapshot.restore();
+    }
+
+    /// How much of the page is beside the round corners at the bottom of the window. The desktop can't cut what is handed
+    /// over to it, and GTK would have to draw the whole page for each frame. So it only draws this part.
+    fn strip_height(&self) -> f32 {
+        let Some((native, _, y)) = self.place() else { return 0.0 };
+        let Some(window) = native.downcast_ref::<gtk::Window>().filter(|window| !window.is_maximized() && !window.is_fullscreen()) else { return 0.0 };
+        let end = y + self.height() as f64;
+        let least = (CORNER - (window.height() as f64 + native.surface_transform().1 - end)).ceil() as i32;
+        if least <= 0 {
+            return 0.0;
+        }
+        // The two parts have to meet between two pixels of the screen, or there would be a line. The page begins at one.
+        let whole = |at: f64| (at - at.round()).abs() < 0.001;
+        let scale = self.scale();
+        (least..self.height()).find(|strip| whole((self.height() - strip) as f64 * scale)).unwrap_or(self.height()) as f32
+    }
+
     pub fn view(&self) -> u64 {
         self.imp().view.get()
     }
@@ -397,6 +450,10 @@ impl PageView {
     /// Calls back for a key that the page made no use of.
     pub fn connect_shortcut(&self, callback: impl Fn(u32, gdk::ModifierType) + 'static) {
         self.imp().on_shortcut.replace(Some(Box::new(callback)));
+    }
+
+    pub fn connect_swipe(&self, callback: impl Fn(Option<Swipe>) + 'static) {
+        self.imp().on_swipe.replace(Some(Box::new(callback)));
     }
 
     pub fn connect_frame(&self, callback: impl Fn() + 'static) {
@@ -555,6 +612,48 @@ impl PageView {
         let (x, y) = self.imp().pointer.get();
         // The place is in pixels of the screen, but the distance is in those of the page.
         unsafe { ffi::gb_view_scroll(view, x * scale, y * scale, dx, dy, precise, phase, modifiers(state)) };
+    }
+
+    /// Nothing in the page scrolls the way that the fingers on the touchpad went at first.
+    pub fn offer_swipe(&self, back: bool) {
+        if self.imp().fingers.get().is_some() {
+            self.imp().swipe_offer.set(Some(back));
+            self.swipe_by(0.0, 0.0);
+        }
+    }
+
+    /// The fingers on the touchpad went on. Returns whether that was a swipe, of which the page does not hear.
+    fn swipe_by(&self, dx: f64, dy: f64) -> bool {
+        let imp = self.imp();
+        let Some((x, y)) = imp.fingers.get().map(|(x, y)| (x + dx, y + dy)) else { return false };
+        imp.fingers.set(Some((x, y)));
+        if let Some(swipe) = imp.swipe.get() {
+            if y.abs() <= x.abs().max(SWIPE_BEGINS) {
+                let further = if swipe.back { -dx } else { dx } / SWIPE;
+                self.set_swipe(Some(Swipe { way: (swipe.way + further).clamp(0.0, 1.0), ..swipe }));
+                return true;
+            }
+            // They scroll after all.
+            self.set_swipe(None);
+            return false;
+        }
+        // They seldom go straight, and a page that scrolls down often moves a little sideways first.
+        let Some(back) = imp.swipe_offer.get().filter(|_| x.hypot(y) >= SWIPE_BEGINS) else { return false };
+        imp.swipe_offer.set(None);
+        if x.abs() < 2.0 * y.abs() || (x < 0.0) != back {
+            return false;
+        }
+        self.stop_glide();
+        self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+        self.set_swipe(Some(Swipe { back, way: (x.abs() / SWIPE).min(1.0) }));
+        true
+    }
+
+    fn set_swipe(&self, swipe: Option<Swipe>) {
+        let imp = self.imp();
+        if (imp.swipe.replace(swipe).is_some() || swipe.is_some()) && let Some(callback) = &*imp.on_swipe.borrow() {
+            callback(swipe);
+        }
     }
 
     /// Fingers came down, on a touchpad or a touchscreen, and hold the page. Returns whether it was moving.
@@ -721,7 +820,9 @@ impl PageView {
         scroll.connect_scroll(glib::clone!(#[weak(rename_to = widget)] self, #[upgrade_or] glib::Propagation::Proceed, move |controller, dx, dy| {
             let state = controller.current_event_state();
             if controller.unit() == gdk::ScrollUnit::Surface {
-                widget.send_scroll(dx, dy, true, PRECISE_ONGOING, state);
+                if !widget.swipe_by(dx, dy) {
+                    widget.send_scroll(dx, dy, true, PRECISE_ONGOING, state);
+                }
                 return glib::Propagation::Stop;
             }
             widget.stop_glide();
@@ -738,8 +839,20 @@ impl PageView {
             }
             glib::Propagation::Stop
         }));
-        scroll.connect_scroll_begin(glib::clone!(#[weak(rename_to = widget)] self, move |_| { widget.hold_page(); }));
-        scroll.connect_decelerate(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| widget.let_page_go(x, y)));
+        scroll.connect_scroll_begin(glib::clone!(#[weak(rename_to = widget)] self, move |_| {
+            widget.imp().fingers.set(Some((0.0, 0.0)));
+            widget.imp().swipe_offer.set(None);
+            widget.set_swipe(None);
+            widget.hold_page();
+        }));
+        scroll.connect_decelerate(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| {
+            widget.imp().fingers.set(None);
+            let Some(swipe) = widget.imp().swipe.get() else { return widget.let_page_go(x, y) };
+            widget.set_swipe(None);
+            if swipe.way == 1.0 {
+                unsafe { ffi::gb_view_go(widget.view(), if swipe.back { -1 } else { 1 }) };
+            }
+        }));
         self.add_controller(scroll);
 
         let pinch = gtk::GestureZoom::new();

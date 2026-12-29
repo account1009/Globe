@@ -1,0 +1,34 @@
+# Two fingers on a touchpad go back and forward, if they go far enough, and not where a page scrolls sideways.
+wait 5
+key ctrl+l
+text 127.0.0.1:PORT/second.html
+key Return
+wait 2
+move 600 400
+sideways -60 0.3 stay
+shot not_enough
+sideways 0
+wait 1
+sideways -200 0.3 stay
+shot enough
+sideways 0
+wait 1.5
+shot back
+sideways 260
+wait 1.5
+shot forward
+sideways 260
+key ctrl+l
+text data:text/html,<title>Wide</title><div style="width:4000px;height:80px;background:linear-gradient(90deg,red,blue)">
+key Return
+wait 2
+sideways 400 0.3
+wait 1
+shot scrolled
+sideways -250 0.3
+wait 1
+shot scrolled_back
+sideways -300 0.3
+sideways -300 0.3
+wait 1.5
+shot second

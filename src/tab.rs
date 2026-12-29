@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A tab: its page, and what is shown over or instead of the page.
-use crate::{app, dialogs, engine::{self, Event, Kind}, ffi, page_view::PageView, start_page, store};
+use crate::{app, dialogs, engine::{self, Event, Kind}, ffi, page_view::{PageView, Swipe}, start_page, store};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc};
@@ -94,11 +94,14 @@ impl Tab {
         let link = gtk::Label::builder().halign(gtk::Align::Start).valign(gtk::Align::End).visible(false)
             .ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(80).css_classes(["osd", "link-status"]).build();
         link.set_can_target(false);
+        let sign = gtk::Image::builder().valign(gtk::Align::Center).visible(false).can_target(false).css_classes(["swipe-sign", "osd"]).build();
+        sign.set_direction(gtk::TextDirection::Ltr);
         let root = gtk::Overlay::builder().child(&stack).build();
         if is_popup {
             root.set_halign(gtk::Align::Center);
         }
         root.add_overlay(&link);
+        root.add_overlay(&sign);
         // The page stays behind this, since the engine waits for it to be drawn again before it calls it recovered.
         root.add_overlay(&crash);
 
@@ -108,6 +111,7 @@ impl Tab {
             icon: Default::default(), icon_is_old: Default::default(), last_shown: Cell::new(glib::real_time() / 1_000_000), dialog: Default::default(), popover: Default::default(), pickers: Default::default(),
             closed: Default::default(), close_requested: Default::default(), waiting: Default::default(), bookmark: Default::default(), bookmarked_page: Default::default(), picture_due: Default::default(), failed: Default::default(),
         }));
+        tab.page.connect_swipe(move |swipe| show_swipe(&sign, swipe));
         let weak = Rc::downgrade(&tab.0);
         tab.page.connect_shortcut(move |key, state| {
             let Some(tab) = weak.upgrade() else { return };
@@ -319,6 +323,12 @@ impl Tab {
             Kind::FrameRetired => {}
             Kind::Cursor => self.page.set_cursor_from_name(event.s1.as_deref()),
             Kind::Tooltip => self.page.set_tooltip_text(event.s1.as_deref()),
+            Kind::NothingToScroll => {
+                let back = event.a < 0;
+                if store::flag("swipe-navigation", true) && self.has(if back { engine::CAN_GO_BACK } else { engine::CAN_GO_FORWARD }) {
+                    self.page.offer_swipe(back);
+                }
+            }
             Kind::KeyUnhandled => self.page.key_was_unhandled(event.id),
             Kind::InputMethod => self.page.set_input_method(event.a != 0, event.b, event.c, event.d),
             Kind::Validation => app::toast(&self.root, event.text()),
@@ -352,4 +362,19 @@ impl Tab {
             _ => eprintln!("Globe: unexpected {:?} for view {view}", event.kind),
         }
     }
+}
+
+/// Shows how far two fingers have moved to go back or forward: an arrow comes in from that side, and is lit once it is enough.
+fn show_swipe(sign: &gtk::Image, swipe: Option<Swipe>) {
+    sign.set_visible(swipe.is_some());
+    let Some(Swipe { back, way }) = swipe else { return };
+    sign.set_icon_name(Some(if back { "go-previous-symbolic" } else { "go-next-symbolic" }));
+    // Back is on the left, whatever the direction of the text.
+    let at_start = back != (sign.parent().is_some_and(|page| page.direction() == gtk::TextDirection::Rtl));
+    sign.set_halign(if at_start { gtk::Align::Start } else { gtk::Align::End });
+    let margin = (way * 24.0).round() as i32;
+    sign.set_margin_start(if at_start { margin } else { 0 });
+    sign.set_margin_end(if at_start { 0 } else { margin });
+    sign.set_opacity(0.3 + 0.7 * way);
+    sign.set_css_classes(if way == 1.0 { &["swipe-sign", "enough"] } else { &["swipe-sign", "osd"] });
 }
