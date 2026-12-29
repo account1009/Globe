@@ -95,6 +95,14 @@ settings.
 | **A website, light** | **The start page, light** |
 | ![A website in the Chrome style, light](screenshots/chrome-light.png) | ![The start page in the Chrome style, light](screenshots/chrome-light-new-tab.png) |
 
+### The Edge and Firefox styles
+
+| Edge, dark | Firefox, dark |
+| --- | --- |
+| ![A website in the Edge style, dark](screenshots/edge-dark.png) | ![A website in the Firefox style, dark](screenshots/firefox-dark.png) |
+| **Edge, light** | **Firefox, light** |
+| ![A website in the Edge style, light](screenshots/edge-light.png) | ![A website in the Firefox style, light](screenshots/firefox-light.png) |
+
 ### The GNOME style
 
 ![28 open tabs in the GNOME style, dark, with the preview of one](screenshots/dark.png)

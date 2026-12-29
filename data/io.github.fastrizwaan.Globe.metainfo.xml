@@ -14,16 +14,16 @@
   <launchable type="desktop-id">io.github.fastrizwaan.Globe.desktop</launchable>
   <description>
     <p>Globe is a web browser for GNOME. It shows websites with the engine of the Ladybird browser, which is not based on Chrome, Firefox or Safari.</p>
-    <p>The engine is Ladybird's own, unchanged in how it works. The interface is Globe's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its two styles follow Chrome and GNOME Web 51, but it contains none of their code.</p>
+    <p>The engine is Ladybird's own, unchanged in how it works. The interface is Globe's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its styles follow Chrome, Edge, Firefox and GNOME Web, but it contains none of their code or icons.</p>
     <ul>
       <li>Tabs that shrink down to their icon, so that many fit, with a preview of the page when you point at one</li>
-      <li>A list of open and recently closed tabs with a search, and an overview with pictures of the pages</li>
+      <li>A list of open and recently closed tabs with a search, and an overview with pictures of the pages. Closed tabs and whole windows can be opened again, also after a restart</li>
       <li>Incognito windows, and tabs that reopen at the next start</li>
       <li>A start page with the websites that you visit most</li>
       <li>Bookmarks in a sidebar, history, and a list of downloads that is kept</li>
       <li>DNS over HTTPS from the first start, through Cloudflare or a provider that you choose</li>
       <li>Connection recovery: if the network cuts off a website, Globe reconnects with the website's name sent in two parts. This is on by default, and can be turned off in Preferences</li>
-      <li>Two styles: tabs above the address like those of Chrome, which is the default, or the style of GNOME</li>
+      <li>Four styles: tabs above the address like those of Chrome, which is the default, of Edge or of Firefox, or the style of GNOME</li>
       <li>Light and dark style, for websites too. Those that only have a light style can be darkened</li>
       <li>Fits narrow windows, with the bars at the bottom</li>
     </ul>
@@ -34,6 +34,14 @@
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/chrome-dark.png</image>
       <caption>The Chrome style, dark</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/edge-dark.png</image>
+      <caption>The Edge style, dark</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/firefox-dark.png</image>
+      <caption>The Firefox style, dark</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark.png</image>
