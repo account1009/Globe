@@ -1,0 +1,34 @@
+# Tabs go to other windows: onto their tabs, next to them, onto the page, and also the only tab of a window. When the button is
+# released before the desktop knows of the drag, everything still can be used and closed.
+wait 4
+key ctrl+t
+wait 1
+key ctrl+l
+text http://127.0.0.1:PORT/second.html
+key Return
+wait 1.5
+key ctrl+n
+wait 3
+# One window to the right, and the other one to the left.
+drag 1150 261 1600 261
+wait .7
+drag 1150 210 650 210
+wait 1
+shot before
+drag 360 210 1600 261
+wait 1.3
+shot next_to_tabs
+fling 1348 261 500 700 1 0
+wait 1.5
+shot thrown
+drag 1348 261 500 700
+wait 1.3
+shot on_page
+drag 1110 261 160 210
+wait 1.3
+shot only_tab
+click 1348 700
+wait .3
+click 886 210
+wait 3
+shot not_closed

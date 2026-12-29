@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
+use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -17,7 +17,7 @@ pub struct Inner {
     pub closing: Cell<bool>,
     pub tab_list: TabList,
     pub extensions: extensions::Toolbar,
-    tabs: adw::TabView,
+    pub tabs: adw::TabView,
     /// The tab that was selected last.
     shown: RefCell<std::rc::Weak<tab::Inner>>,
     overview: adw::TabOverview,
@@ -39,7 +39,7 @@ pub struct Inner {
     downloads_buttons: [gtk::MenuButton; 2],
     narrow: Cell<bool>,
     /// The tabs and the button for a new one, which are in the strip or in places of their own.
-    bar: adw::TabBar,
+    pub bar: adw::TabBar,
     bar_place: adw::Bin,
     new_tab: gtk::Button,
     strip: TabStrip,
@@ -256,6 +256,11 @@ impl Window {
     }
 
     /// Runs a callback with the window, for as long as the window exists.
+    /// Finds the window again, if it still exists.
+    pub fn weak(&self) -> impl Fn() -> Option<Window> + 'static {
+        let weak = Rc::downgrade(&self.0);
+        move || weak.upgrade().map(Window)
+    }
     fn weakly<A>(&self, run: impl Fn(&Window, A) + 'static) -> impl Fn(A) + 'static {
         let weak = Rc::downgrade(&self.0);
         move |argument| if let Some(inner) = weak.upgrade() {
@@ -394,6 +399,7 @@ impl Window {
         let detached = self.weakly(|window, page: adw::TabPage| {
             window.report_soon();
             if window.tabs.is_transferring_page() {
+                tab_drag::detached(&page, window.private);
                 return;
             }
             if let Some(tab) = app::tab_with_root(&page.child()) {
@@ -414,9 +420,14 @@ impl Window {
         self.tabs.connect_page_reordered(move |_, _, _| reordered(()));
         let pinned = self.weakly(|window, ()| window.report_soon());
         self.tabs.connect_n_pinned_pages_notify(move |_| pinned(()));
-        self.tabs.connect_n_pages_notify(move |view| if view.n_pages() == 0 {
-            emptied(());
+        let emptied = Rc::new(emptied);
+        self.tabs.connect_n_pages_notify({ let emptied = emptied.clone(); move |view| if view.n_pages() == 0 { emptied(()) } });
+        self.tabs.connect_is_transferring_page_notify(move |view| if view.n_pages() == 0 && !view.is_transferring_page() {
+            // Whoever moves the tab is not done with this window yet.
+            let emptied = emptied.clone();
+            glib::idle_add_local_once(move || emptied(()));
         });
+        tab_drag::watch(self, &self.strip.root, &self.bar);
         // A tab that was dragged away leaves the window empty as well.
         let attached = self.weakly(|window, page: adw::TabPage| if let Some(tab) = app::tab_with_root(&page.child()) { window.tab_changed(&tab) });
         self.tabs.connect_page_attached(move |_, page, _| attached(page.clone()));

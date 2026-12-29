@@ -20,6 +20,7 @@ mod start_page;
 mod store;
 mod tab;
 mod tab_card;
+mod tab_drag;
 mod tab_list;
 mod tab_strip;
 mod tiny_tabs;
