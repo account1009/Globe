@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the icons of the Edge and Firefox styles, as filled outlines, since GTK colors nothing else in all versions.
+"""Draws the icons of the Edge and Firefox styles, and the signs for sound on tabs, as filled outlines, since GTK colors nothing else in all versions.
 
 usage: draw-icons.py, which writes to data/icons
 """
@@ -58,10 +58,18 @@ def draw(style, w):
     else:
         icons['site'] = lines(w, (8, 1.2), (13.8, 3.4), (13.8, 7.6), (12.6, 11), (10.6, 13.2), (8, 14.8), (5.4, 13.2), (3.4, 11), (2.2, 7.6), (2.2, 3.4), (8, 1.2)) + lines(w, (5.4, 7.8), (7.3, 9.7), (10.7, 6.2))
     return icons
+def save(icons):
+    for name, path in icons.items():
+        open(f'{folder}/{name}.svg', 'w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" d="{path}"/></svg>\n')
 for style, w in (('edge', 1), ('firefox', 1.45)):
     icons = draw(style, w)
     # GTK takes these where the text goes from right to left.
     icons = {f'globe-{style}-{name}-symbolic': path for name, path in icons.items()}
     icons |= {f'globe-{style}-{name}-symbolic-rtl': icons[f'globe-{style}-{other}-symbolic'] for name, other in (('back', 'forward'), ('forward', 'back'))}
-    for name, path in icons.items():
-        open(f'{folder}/{name}.svg', 'w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" d="{path}"/></svg>\n')
+    save(icons)
+# Small and thin, as in Chrome.
+speaker = lines(1.1, (2.55, 6.4), (4.9, 6.4), (7.6, 3.7), (7.6, 12.3), (4.9, 9.6), (2.55, 9.6), (2.55, 6.4))
+save({
+    'globe-sound-symbolic': speaker + 'M9.3 5.7A2.6 2.6 0 0 1 9.3 10.3z' + arc(8.6, 8, 4.8, 1.1, -68, 68),
+    'globe-muted-symbolic': speaker + line(10, 6.2, 13.6, 9.8, 1.1) + line(10, 9.8, 13.6, 6.2, 1.1),
+})

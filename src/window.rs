@@ -1012,7 +1012,8 @@ impl Window {
         // A tab that has shrunk to its icon needs to have one.
         let icon = tab.icon.borrow().clone().map(|icon| icon.upcast::<gio::Icon>());
         page.set_icon(Some(&icon.unwrap_or_else(|| gio::ThemedIcon::new(if self.style.get() == Style::Edge { "globe-edge-website-symbolic" } else { "globe-website-symbolic" }).upcast())));
-        let sound = if tab.has(engine::MUTED) { Some("audio-volume-muted-symbolic") } else if tab.has(engine::PLAYS_AUDIO) { Some("audio-volume-high-symbolic") } else { None };
+        let (muted, plays) = if matches!(self.style.get(), Style::Chrome | Style::Edge) { ("globe-muted-symbolic", "globe-sound-symbolic") } else { ("audio-volume-muted-symbolic", "audio-volume-high-symbolic") };
+        let sound = if tab.has(engine::MUTED) { Some(muted) } else if tab.has(engine::PLAYS_AUDIO) { Some(plays) } else { None };
         page.set_indicator_icon(sound.map(gio::ThemedIcon::new).as_ref());
         page.set_indicator_activatable(sound.is_some());
         page.set_indicator_tooltip(if tab.has(engine::MUTED) { "Unmute" } else { "Mute" });
