@@ -42,7 +42,24 @@ The engine is young. Expect pages that look wrong or do not work, and keep anoth
 
 **Extensions are experimental.** They are made for Firefox. Many work, some do not, and themes never do.
 
-Tested in Globe: **uBlock Origin**. Globe says so when you install one that is not tested.
+These were tested in Globe, and work:
+
+| Extension | What it does |
+| --- | --- |
+| uBlock Origin | Blocks ads and trackers |
+| Privacy Badger | Blocks trackers |
+| ClearURLs | Removes tracking from addresses |
+| I still don't care about cookies | Hides questions about cookies |
+| Dark Reader | Makes light websites dark |
+| Stylus | Changes the look of websites with your own styles |
+| Violentmonkey | Runs your own scripts on websites |
+| Vimium | Follows links and scrolls with the keyboard |
+| SingleFile | Saves a page as one file |
+| SponsorBlock | Skips sponsors in YouTube videos |
+| Return YouTube Dislike | Shows the dislikes on YouTube |
+
+The first page that opens when Globe starts can be too early for ClearURLs, Privacy Badger and Vimium. Reload it if they did
+nothing there. uBlock Origin Lite and Decentraleyes do not work yet. Globe says so when you install one that is not tested.
 
 If another one fails, check that it works in Firefox, and then
 [report it with this form](https://github.com/fastrizwaan/Globe/issues/new?template=extension.yml). Globe can fix its buttons,
@@ -53,7 +70,7 @@ there, choose “Download file” below the big button, and then “Install” i
 lists what is installed, and also installs files.
 An extension runs in incognito windows only if you allow it there.
 
-Against the ads in YouTube videos, take uBlock Origin, not uBlock Origin Lite, which lets some through. Give it a few
+uBlock Origin also stops the ads in YouTube videos. Give it a few
 minutes after the installation to update its lists. Until then, YouTube may still show ads.
 
 Sidebars are missing, and extensions get nothing from your bookmarks, history and closed tabs.

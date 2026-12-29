@@ -501,7 +501,10 @@ fn add_groups(content: &gtk::Box, groups: &Value) {
 }
 
 /// The extensions that were tried in Globe and work, by the names that Mozilla signed. The README lists them too.
-const TESTED: [&str; 1] = ["uBlock Origin"];
+const TESTED: [&str; 11] = [
+    "uBlock Origin", "ClearURLs", "Dark Reader", "I still don't care about cookies", "Privacy Badger", "Return YouTube Dislike",
+    "SingleFile", "SponsorBlock for YouTube - Skip Sponsorships", "Stylus", "Vimium", "Violentmonkey",
+];
 
 /// Asks whether an extension is to be installed, or may do more than it could. Nothing happens unless the user says so.
 pub fn ask(event: Event) {
