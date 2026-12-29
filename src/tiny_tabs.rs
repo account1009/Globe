@@ -198,6 +198,10 @@ pub fn allow(bar: &adw::TabBar) {
                             guard(tab);
                         }
                     });
+                    // A long title goes on below the next tab, where it is not seen but would still take the pointer.
+                    if let Some(title) = children(&tab).find(|child| child.has_css_class("tab-title")) {
+                        title.set_can_target(false);
+                    }
                     // The card would be behind it.
                     if let Some(close) = children(&tab).find(|child| child.has_css_class("tab-close-button")) {
                         close.set_has_tooltip(false);
