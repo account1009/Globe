@@ -437,17 +437,39 @@ pub fn host(url: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn save_session(windows: &[(Vec<Page>, u32)]) {
-    let list = windows.iter().map(|(tabs, selected)| {
-        let tabs: Vec<_> = tabs.iter().map(|page| json!({ "url": page.url, "title": page.title })).collect();
-        json!({ "tabs": tabs, "selected": selected })
-    }).collect();
-    write("session.json", &Value::Array(list));
+/// The pages of a window, and which of them is shown.
+type Pages = (Vec<Page>, u32);
+
+fn pages_to_json((tabs, selected): &Pages) -> Value {
+    let tabs: Vec<_> = tabs.iter().map(|page| json!({ "url": page.url, "title": page.title })).collect();
+    json!({ "tabs": tabs, "selected": selected })
 }
-pub fn last_session() -> Vec<(Vec<Page>, u32)> {
+fn pages_from_json(window: &Value) -> Option<Pages> {
+    let tabs: Vec<_> = window["tabs"].as_array()?.iter().filter_map(page_from_json).collect();
+    (!tabs.is_empty()).then(|| (tabs, window["selected"].as_u64().unwrap_or(0) as u32))
+}
+pub fn save_session(windows: &[Pages]) {
+    write("session.json", &Value::Array(windows.iter().map(pages_to_json).collect()));
+}
+pub fn last_session() -> Vec<Pages> {
     let Some(Value::Array(windows)) = read("session.json") else { return Vec::new() };
-    windows.iter().filter_map(|window| {
-        let tabs: Vec<_> = window["tabs"].as_array()?.iter().filter_map(page_from_json).collect();
-        (!tabs.is_empty()).then(|| (tabs, window["selected"].as_u64().unwrap_or(0) as u32))
-    }).collect()
+    windows.iter().filter_map(pages_from_json).collect()
+}
+/// When the last session was saved, in seconds.
+pub fn last_session_time() -> i64 {
+    let saved = fs::metadata(data_dir().join("session.json")).and_then(|file| file.modified()).ok();
+    saved.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |time| time.as_secs() as i64)
+}
+
+/// The windows and tabs that were closed, each with the time.
+pub fn save_closed(entries: &[(Pages, i64)]) {
+    write("closed.json", &Value::Array(entries.iter().map(|(pages, time)| {
+        let mut entry = pages_to_json(pages);
+        entry["time"] = json!(time);
+        entry
+    }).collect()));
+}
+pub fn closed() -> Vec<(Pages, i64)> {
+    let Some(Value::Array(entries)) = read("closed.json") else { return Vec::new() };
+    entries.iter().filter_map(|entry| Some((pages_from_json(entry)?, entry["time"].as_i64().unwrap_or(0)))).collect()
 }

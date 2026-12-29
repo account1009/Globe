@@ -1,0 +1,59 @@
+# With "Reopen Tabs at Start", what reopens is not among the closed ones as well. Incognito tabs never are, and a page that is deleted from the history goes from the files.
+wait 4
+key ctrl+t
+wait .5
+key ctrl+l
+text http://127.0.0.1:PORT/second.html
+key Return
+wait 2
+key ctrl+q
+wait 1.5
+sh echo quit: session $(grep -c url $OUT/data/session.json) closed $(grep -c url $OUT/data/closed.json)
+start
+wait 2.5
+key ctrl+shift+t
+wait 1
+shot same_two
+key ctrl+shift+n
+wait 1.5
+key ctrl+l
+text http://127.0.0.1:PORT/withdraw.html
+key Return
+wait 1.5
+key ctrl+t
+wait .5
+key ctrl+l
+text http://127.0.0.1:PORT/select.html
+key Return
+wait 1.5
+shot places
+# The incognito window closes, and another one stays while the other window closes.
+click 1436 260
+wait 1.5
+sh echo incognito closed: $(grep -c url $OUT/data/closed.json)
+key ctrl+shift+n
+wait 2
+drag 1300 260 1700 260
+wait 1
+shot two_windows
+click 1387 210
+wait 2.5
+sh echo only incognito is left: session $(grep -c url $OUT/data/session.json) closed $(grep -c url $OUT/data/closed.json)
+key ctrl+h
+wait 1.5
+key Tab
+key Tab
+key Return
+wait 1
+shot deleted
+sh echo deleted: session $(grep -c url $OUT/data/session.json) closed $(grep -c url $OUT/data/closed.json)
+key Escape
+wait .5
+key Escape
+wait .5
+key ctrl+n
+wait 3
+sh echo another window: session $(grep -c url $OUT/data/session.json) closed $(grep -c url $OUT/data/closed.json)
+key ctrl+shift+t
+wait 1.5
+shot reopened

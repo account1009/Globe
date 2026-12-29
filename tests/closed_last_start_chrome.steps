@@ -1,0 +1,56 @@
+# The last tab of the last window comes back once: by itself, or else with Ctrl+Shift+T. So do all windows after quitting.
+wait 2.5
+key ctrl+l
+text http://127.0.0.1:PORT/second.html
+key Return
+wait 1.5
+key ctrl+w
+wait 1.5
+sh echo reopens: session $(grep -c url $OUT/data/session.json) closed $(grep -c url $OUT/data/closed.json)
+start
+wait 2.5
+key ctrl+shift+t
+wait 1
+shot once
+key ctrl+w
+wait 1.5
+sh cd $OUT/data && sed -i 's/{/{"restore-session": false, /' settings.json
+start
+wait 2
+key ctrl+shift+t
+wait 1
+shot by_key
+key ctrl+t
+wait .5
+key ctrl+l
+text http://127.0.0.1:PORT/theme.html
+key Return
+wait 1.5
+key ctrl+n
+wait 1.5
+key ctrl+l
+text http://127.0.0.1:PORT/flick.html
+key Return
+wait 1.5
+key ctrl+q
+wait 1.5
+start
+wait 2
+click 20 20
+wait 1
+shot both_listed
+click 200 277
+wait .6
+click 200 316
+wait 1.5
+shot whole_window
+key ctrl+shift+t
+wait 1
+shot and_the_other
+key ctrl+w
+wait 1
+key ctrl+shift+n
+wait 1.5
+key ctrl+shift+t
+wait 1.5
+shot not_in_incognito

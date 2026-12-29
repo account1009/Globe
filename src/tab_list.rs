@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The button with the open tabs of all windows, those that were closed recently, and a search in both.
-use crate::{app, engine, library, menu, start_page, store, tab::Tab, window::Window, shortcuts};
+use crate::{app, closed, engine, library, menu, start_page, store, tab::Tab, window::Window, shortcuts};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::RefCell, rc::Rc};
@@ -18,6 +18,9 @@ struct List {
     popover: gtk::Popover,
     /// What a click on each row does.
     actions: RefCell<Vec<(gtk::ListBoxRow, Rc<dyn Fn()>)>>,
+    /// The closed windows whose tabs are listed, with their rows.
+    unfolded: RefCell<Vec<u64>>,
+    windows: RefCell<Vec<gtk::ListBoxRow>>,
 }
 
 #[derive(Clone)]
@@ -51,18 +54,21 @@ impl TabList {
         content.append(&scroll);
         let popover = gtk::Popover::builder().child(&content).has_arrow(false).halign(gtk::Align::Start).css_classes(["tab-list"]).build();
         let button = gtk::MenuButton::builder().icon_name("pan-down-symbolic").tooltip_text("Search Tabs").popover(&popover).build();
-        let list = Rc::new(List { search, scroll, open, closed, nothing, popover, actions: Default::default() });
+        let list = Rc::new(List { search, scroll, open, closed, nothing, popover, actions: Default::default(), unfolded: Default::default(), windows: Default::default() });
         let weak = Rc::downgrade(&list);
         clear.connect_clicked(move |_| if let Some(list) = weak.upgrade() {
             // The button would take the focus with it, and that closes the popover.
             list.search.grab_focus();
-            app::forget_all_closed();
+            closed::forget_all();
         });
         for rows in [&list.open.1, &list.closed.1] {
             let weak = Rc::downgrade(&list);
             rows.connect_row_activated(move |_, row| if let Some(list) = weak.upgrade() {
                 let action = list.actions.borrow().iter().find(|(other, _)| other == row).map(|(_, action)| action.clone());
-                list.popover.popdown();
+                // A closed window only shows its tabs.
+                if !list.windows.borrow().contains(row) {
+                    list.popover.popdown();
+                }
                 if let Some(action) = action {
                     action();
                 }
@@ -73,6 +79,7 @@ impl TabList {
         list.popover.connect_show({ let (fill, weak) = (filled(&list), Rc::downgrade(&list)); move |_| {
             if let Some(list) = weak.upgrade() {
                 list.search.set_text("");
+                list.unfolded.take();
                 list.scroll.vadjustment().set_value(0.0);
                 list.search.grab_focus();
             }
@@ -100,7 +107,7 @@ impl TabList {
         Self { button, list }
     }
 
-    /// Called when a tab has closed.
+    /// Called when a tab has closed, or a closed one is no longer kept.
     pub fn closed_changed(&self) {
         if self.list.popover.is_visible() {
             self.list.fill_closed();
@@ -169,7 +176,7 @@ impl List {
                 let popover = popover.clone();
                 (label, Box::new(move || {
                     run();
-                    app::forget_closed_tab(id);
+                    closed::forget_one(id);
                     if let Some(popover) = popover.upgrade() {
                         popover.popdown();
                     }
@@ -189,7 +196,7 @@ impl List {
             vec![open, keep, vec![
                 ("_Remove From List", Box::new(move || {
                     keep_open();
-                    app::forget_closed_tab(id);
+                    closed::forget_one(id);
                 })),
                 ("_Delete From History", Box::new(move || {
                     keep_open_too();
@@ -199,39 +206,129 @@ impl List {
         })
     }
 
-    fn fill_closed(&self) {
+    fn fill_closed(self: &Rc<Self>) {
         let Some(window) = Window::of(&self.popover) else { return };
         let (heading, list) = &self.closed;
         self.empty(list);
+        self.windows.take();
         // An incognito window does not show what others had open.
-        let closed = if window.private { Vec::new() } else { app::closed_tabs() };
-        for closed in closed.into_iter().rev().filter(|closed| self.matches(&closed.page.title, &closed.page.url)).take(store::number("closed-tabs", CLOSED).max(1) as usize) {
-            let title = if closed.page.title.is_empty() { engine::url_for_display(&closed.page.url) } else { closed.page.title.clone() };
-            let row = row(&title, &closed.page.url, closed.icon.as_ref(), closed.time);
-            row.child().and_downcast::<gtk::Box>().expect("the row has a box").append(&self.closed_menu(&row, closed.id, &closed.page));
-            let weak = window.downgrade();
-            self.actions.borrow_mut().push((row.clone(), Rc::new(move || {
-                if let (Some(window), Some(page)) = (weak.upgrade(), app::take_closed(Some(closed.id))) {
-                    window.add_tab(None, true).load(&page.url);
+        let entries = if window.private { Vec::new() } else { closed::entries() };
+        let most = store::number("closed-tabs", CLOSED).max(1) as usize;
+        if self.search.text().trim().is_empty() {
+            for entry in entries.iter().rev().take(most) {
+                match &entry.tabs[..] {
+                    [tab] => list.append(&self.closed_tab(tab, entry.time)),
+                    _ => self.add_window(entry),
                 }
-            })));
-            list.append(&row);
+            }
+        } else {
+            // The windows do not matter for what is looked for.
+            let tabs = entries.iter().rev().flat_map(|entry| entry.tabs.iter().map(|tab| (tab, entry.time)));
+            for (tab, time) in tabs.filter(|(tab, _)| self.matches(&tab.page.title, &tab.page.url)).take(most) {
+                list.append(&self.closed_tab(tab, time));
+            }
         }
         heading.set_visible(list.first_child().is_some());
         self.nothing.set_visible(!heading.is_visible() && !self.open.0.is_visible());
     }
+
+    /// Opens a closed tab, or a window with all of its tabs.
+    fn reopens(&self, row: &gtk::ListBoxRow, id: u64) {
+        let popover = self.popover.downgrade();
+        self.actions.borrow_mut().push((row.clone(), Rc::new(move || if let Some(window) = popover.upgrade().and_then(|popover| Window::of(&popover)) {
+            closed::reopen(&window, Some(id));
+        })));
+    }
+    fn closed_tab(&self, tab: &closed::Tab, time: i64) -> gtk::ListBoxRow {
+        let title = if tab.page.title.is_empty() { engine::url_for_display(&tab.page.url) } else { tab.page.title.clone() };
+        let row = row(&title, &tab.page.url, tab.icon().as_ref(), time);
+        content(&row).append(&self.closed_menu(&row, tab.id, &tab.page));
+        self.reopens(&row, tab.id);
+        row
+    }
+
+    /// A closed window. Its tabs are below it after a click.
+    fn add_window(self: &Rc<Self>, entry: &closed::Entry) {
+        let mut sites: Vec<String> = Vec::new();
+        for name in entry.tabs.iter().map(|tab| site(&tab.page.url)) {
+            if !sites.contains(&name) {
+                sites.push(name);
+            }
+        }
+        let ago = ago(glib::real_time() / 1_000_000 - entry.time);
+        let head = plain_row(&gio::ThemedIcon::new("focus-windows-symbolic").upcast(), &format!("{} tabs", entry.tabs.len()), &format!("{ago} • {}", sites.join(", ")));
+        let arrow = gtk::Image::from_icon_name("pan-end-symbolic");
+        let (id, search, popover) = (entry.id, self.search.downgrade(), self.popover.downgrade());
+        content(&head).append(&menu::button(&head, move || {
+            let (search, popover) = (search.clone(), popover.clone());
+            vec![vec![
+                ("_Restore Window", Box::new(move || if let Some(popover) = popover.upgrade() && let Some(window) = Window::of(&popover) {
+                    popover.popdown();
+                    closed::reopen(&window, Some(id));
+                }) as Box<dyn Fn()>),
+                ("Remove _From List", Box::new(move || {
+                    if let Some(search) = search.upgrade() {
+                        search.grab_focus();
+                    }
+                    closed::forget_one(id);
+                })),
+            ]]
+        }));
+        content(&head).append(&arrow);
+        self.closed.1.append(&head);
+        self.windows.borrow_mut().push(head.clone());
+
+        let below: Rc<RefCell<Vec<gtk::ListBoxRow>>> = Default::default();
+        let (list, entry) = (Rc::downgrade(self), entry.clone());
+        let fold: Rc<dyn Fn()> = Rc::new(glib::clone!(#[weak] head, #[weak] arrow, move || {
+            let Some(list) = list.upgrade() else { return };
+            let rows = below.take();
+            if !rows.is_empty() {
+                arrow.set_icon_name(Some("pan-end-symbolic"));
+                list.unfolded.borrow_mut().retain(|other| *other != entry.id);
+                list.actions.borrow_mut().retain(|(row, _)| !rows.contains(row));
+                rows.iter().for_each(|row| list.closed.1.remove(row));
+                return;
+            }
+            arrow.set_icon_name(Some("pan-down-symbolic"));
+            if !list.unfolded.borrow().contains(&entry.id) {
+                list.unfolded.borrow_mut().push(entry.id);
+            }
+            let whole = plain_row(&gio::ThemedIcon::new("window-new-symbolic").upcast(), "Restore Window", "");
+            list.reopens(&whole, entry.id);
+            let mut rows = vec![whole];
+            rows.extend(entry.tabs.iter().map(|tab| list.closed_tab(tab, entry.time)));
+            for (place, row) in (head.index() + 1..).zip(&rows) {
+                row.add_css_class("inside");
+                list.closed.1.insert(row, place);
+            }
+            below.replace(rows);
+        }));
+        self.actions.borrow_mut().push((head, fold.clone()));
+        if self.unfolded.borrow().contains(&id) {
+            fold();
+        }
+    }
+}
+
+fn content(row: &gtk::ListBoxRow) -> gtk::Box {
+    row.child().and_downcast().expect("the row has a box")
 }
 
 fn row(title: &str, url: &str, icon: Option<&gdk::Texture>, time: i64) -> gtk::ListBoxRow {
     let icon = icon.map_or_else(|| gio::ThemedIcon::new("globe-website-symbolic").upcast::<gio::Icon>(), |icon| icon.clone().upcast());
+    let (site, ago) = (site(url), ago(glib::real_time() / 1_000_000 - time));
+    plain_row(&icon, title, &if site.is_empty() { ago } else { format!("{site} • {ago}") })
+}
+fn plain_row(icon: &gio::Icon, title: &str, more: &str) -> gtk::ListBoxRow {
     let label = |text: &str, classes: &[&str]| gtk::Label::builder().label(text).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(classes.to_vec()).build();
     let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
     texts.append(&label(title, &[]));
-    let site = site(url);
-    let ago = ago(glib::real_time() / 1_000_000 - time);
-    texts.append(&label(&if site.is_empty() { ago } else { format!("{site} • {ago}") }, &["caption", "dim-label"]));
+    if !more.is_empty() {
+        texts.append(&label(more, &["caption", "dim-label"]));
+    }
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    content.append(&gtk::Image::builder().gicon(&icon).pixel_size(16).build());
+    content.append(&gtk::Image::builder().gicon(icon).pixel_size(16).build());
     content.append(&texts);
     gtk::ListBoxRow::builder().child(&content).build()
 }

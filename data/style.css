@@ -15,6 +15,8 @@ popover.tab-list > contents { padding: 6px; }
 popover.tab-list list { background: none; }
 popover.tab-list label.heading { padding: 6px 9px; }
 popover.tab-list row { padding: 6px 6px 6px 12px; border-radius: 9px; }
+popover.tab-list row.inside:dir(ltr) { margin-left: 28px; }
+popover.tab-list row.inside:dir(rtl) { margin-right: 28px; }
 popover.tab-list button.clear { padding: 2px 9px; min-height: 24px; font-weight: normal; }
 popover.tab-list row button { opacity: 0; }
 .narrow popover.tab-list row button, popover.tab-list row:hover button, popover.tab-list row:focus-within button, popover.tab-list row button:checked { opacity: 1; }

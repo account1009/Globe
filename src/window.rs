@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store::{self, Style}, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
+use crate::{app, closed, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store::{self, Style}, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -15,6 +15,12 @@ pub struct Inner {
     pub toasts: adw::ToastOverlay,
     pub private: bool,
     pub closing: Cell<bool>,
+    /// The tabs that the window had when it began to close, which of them was shown, and those that did close.
+    order: RefCell<Vec<gtk::Widget>>,
+    shown_last: Cell<usize>,
+    gone: RefCell<Vec<(usize, closed::Tab)>>,
+    /// The entry of the last tab among the closed ones, unless the window closed with it.
+    last_closed: Cell<Option<u64>>,
     pub tab_list: TabList,
     pub extensions: extensions::Toolbar,
     pub tabs: adw::TabView,
@@ -260,7 +266,7 @@ impl Window {
         narrow.add_setter(&find_box, "spacing", Some(&3.to_value()));
 
         let this = Window(Rc::new(Inner {
-            window, toasts, private, closing: Cell::new(false), tab_list, extensions, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
+            window, toasts, private, closing: Cell::new(false), order: Default::default(), shown_last: Default::default(), gone: Default::default(), last_closed: Default::default(), tab_list, extensions, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
             sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
             narrow: Cell::new(false), bar, bar_place, new_tab, strip, chip, address_clamp: clamp, address_place, style: Cell::new(Style::Gnome), styled, forward, library, corners, reload_moved: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(), reported: Default::default(), reporting: Default::default(),
         }));
@@ -313,9 +319,7 @@ impl Window {
             w.focus_location();
         });
         add("close-tab", |w| if let Some(page) = w.tabs.selected_page() { w.tabs.close_page(&page) });
-        add("reopen-tab", |w| if let Some(page) = app::take_closed(None) {
-            w.add_tab(None, true).load(&page.url);
-        });
+        add("reopen-tab", |w| closed::reopen(w, None));
         add("previous-tab", |w| if !w.tabs.select_previous_page() && w.tabs.n_pages() > 0 {
             w.tabs.set_selected_page(&w.tabs.nth_page(w.tabs.n_pages() - 1));
         });
@@ -423,6 +427,15 @@ impl Window {
             view.close_page_finish(page, false);
             glib::Propagation::Stop
         });
+        let emptied = self.weakly(|window, ()| if window.tabs.n_pages() == 0 && !window.tabs.is_transferring_page() {
+            window.keep_closed(false);
+            app::window_was_emptied(window, window.last_closed.get());
+            window.report(true);
+            window.window.destroy();
+            // GTK would only tell that the window is gone after the last reference to it, which the app has.
+            app::window_closed(window);
+        });
+        let emptied = Rc::new(emptied);
         let detached = self.weakly(|window, page: adw::TabPage| {
             window.report_soon();
             if window.tabs.is_transferring_page() {
@@ -430,25 +443,23 @@ impl Window {
                 return;
             }
             if let Some(tab) = app::tab_with_root(&page.child()) {
+                window.keep_tab(&tab);
                 app::unregister(&tab);
                 tab.close_popover();
                 tab.page.detach();
             }
         });
-        self.tabs.connect_page_detached(move |_, page, _| detached(page.clone()));
-        let emptied = self.weakly(|window, ()| if window.tabs.n_pages() == 0 && !window.tabs.is_transferring_page() {
-            app::windows_will_close(&[]);
-            window.report(true);
-            window.window.destroy();
-            // GTK would only tell that the window is gone after the last reference to it, which the app has.
-            app::window_closed(window);
-        });
+        self.tabs.connect_page_detached({ let emptied = emptied.clone(); move |view, page, _| {
+            detached(page.clone());
+            // Only now the last tab is among those that closed with the window.
+            if view.n_pages() == 0 {
+                emptied(());
+            }
+        } });
         let reordered = self.weakly(|window, ()| window.report_soon());
         self.tabs.connect_page_reordered(move |_, _, _| reordered(()));
         let pinned = self.weakly(|window, ()| window.report_soon());
         self.tabs.connect_n_pinned_pages_notify(move |_| pinned(()));
-        let emptied = Rc::new(emptied);
-        self.tabs.connect_n_pages_notify({ let emptied = emptied.clone(); move |view| if view.n_pages() == 0 { emptied(()) } });
         self.tabs.connect_is_transferring_page_notify(move |view| if view.n_pages() == 0 && !view.is_transferring_page() {
             // Whoever moves the tab is not done with this window yet.
             let emptied = emptied.clone();
@@ -713,6 +724,8 @@ impl Window {
         }
         app::windows_will_close(std::slice::from_ref(self));
         self.closing.set(true);
+        self.order.replace(self.all_tabs().iter().map(|tab| tab.root.clone().upcast()).collect());
+        self.shown_last.set(self.tabs.selected_page().map_or(0, |page| self.tabs.page_position(&page) as usize));
         let pages = || (0..self.tabs.n_pages()).map(|i| self.tabs.nth_page(i)).collect::<Vec<_>>();
         for page in pages() {
             self.tabs.close_page(&page);
@@ -915,6 +928,51 @@ impl Window {
             pages.push(store::Page { url, title: tab.title.borrow().clone() });
         }
         (pages, selected)
+    }
+
+    /// Notes a tab that has closed, to open it again. Those of a window that closes are kept together.
+    fn keep_tab(&self, tab: &Tab) {
+        let kept = closed::Tab::of(tab);
+        let root = tab.root.upcast_ref::<gtk::Widget>();
+        match self.order.borrow().iter().position(|other| other == root).filter(|_| self.closing.get()) {
+            Some(place) => self.gone.borrow_mut().extend(kept.map(|kept| (place, kept))),
+            None => {
+                self.last_closed.set(kept.as_ref().map(|kept| kept.id));
+                closed::add(kept.into_iter().collect(), 0, false);
+            }
+        }
+    }
+    /// Adds the tabs that closed with the window to the closed ones, or each for itself if the window stays.
+    pub fn keep_closed(&self, stays: bool) {
+        let mut gone = self.gone.take();
+        self.order.take();
+        if stays {
+            gone.into_iter().for_each(|(_, tab)| closed::add(vec![tab], 0, false));
+            return;
+        }
+        gone.sort_by_key(|(place, _)| *place);
+        // The start page is not kept, so that what is before it may be all there is.
+        let selected = gone.iter().position(|(place, _)| *place >= self.shown_last.get()).unwrap_or(gone.len().saturating_sub(1));
+        closed::add(gone.into_iter().map(|(_, tab)| tab).collect(), selected as u32, app::session_is_kept());
+    }
+    pub fn has_no_tabs(&self) -> bool {
+        self.tabs.n_pages() == 0
+    }
+    /// The only tab, if there is nothing in it.
+    pub fn only_start_page(&self) -> Option<Tab> {
+        self.current().filter(|tab| !self.private && self.tabs.n_pages() == 1 && tab.is_start_page())
+    }
+    /// Adds tabs that load once they are shown, and closes the one whose place they take.
+    pub fn fill(&self, pages: &[store::Page], selected: u32, instead_of: Option<&Tab>) {
+        let before = self.tabs.n_pages() as u32;
+        for page in pages {
+            self.append(false).load_later(page);
+        }
+        self.refresh_all_tabs();
+        self.select(before + selected);
+        if let Some(tab) = instead_of {
+            self.close_tab(tab);
+        }
     }
 
     /// As with the button of the tab. The page may ask to stay.

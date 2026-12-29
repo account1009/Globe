@@ -1,0 +1,62 @@
+# Without "Reopen Tabs at Start", the windows of the last time are among the closed ones, together with their tabs.
+wait 3
+key ctrl+q
+wait 1.5
+sh cd $OUT/data && sed -i 's/{/{"restore-session": false, /' settings.json
+start http://127.0.0.1:PORT/index.html http://127.0.0.1:PORT/second.html http://127.0.0.1:PORT/theme.html
+wait 4
+key alt+3
+wait .6
+key ctrl+q
+wait 1.5
+start
+wait 2.5
+key ctrl+q
+wait 1.5
+start
+wait 2.5
+click 20 20
+wait 1
+shot list
+click 200 230
+wait .8
+shot unfolded
+key Escape
+wait .6
+key ctrl+shift+t
+wait 2
+shot restored
+sh echo closed: $(grep -c url $OUT/data/closed.json)
+key ctrl+n
+wait 1.5
+key ctrl+l
+text http://127.0.0.1:PORT/flick.html
+key Return
+wait 2
+key ctrl+t
+wait .5
+key ctrl+l
+text http://127.0.0.1:PORT/select.html
+key Return
+wait 2
+click 1178 20
+wait 1.5
+sh echo one window closed: $(grep -c url $OUT/data/closed.json)
+click 20 20
+wait 1
+shot closed_window
+text flick
+wait .8
+shot search
+key Return
+wait 1.5
+shot one_of_it
+sh echo one tab left: $(grep -c url $OUT/data/closed.json)
+wait 2.5
+sh for p in $(pgrep -x globe); do grep -qzF "$OUT/data" /proc/$p/environ && kill -KILL $p; done; echo killed
+wait 1.5
+start
+wait 2.5
+key ctrl+shift+t
+wait 2
+shot after_kill

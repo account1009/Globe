@@ -1,23 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The application: it starts the engine, and hands the engine's events to the tabs and windows.
-use crate::{APP_ID, dialogs, downloads, engine::{self, Event, Kind}, extensions, ffi, preferences, shortcuts, start_page, store, tab::Tab, tab_drag, window::Window};
+use crate::{APP_ID, closed, dialogs, downloads, engine::{self, Event, Kind}, extensions, ffi, preferences, shortcuts, start_page, store, tab::Tab, tab_drag, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::{cell::{Cell, RefCell}, path::PathBuf};
 
-#[derive(Clone)]
-pub struct ClosedTab {
-    pub id: u64,
-    pub page: store::Page,
-    pub icon: Option<gtk::gdk::Texture>,
-    /// When it was closed, in seconds.
-    pub time: i64,
-}
-
 thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
     static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
-    static CLOSED: RefCell<Vec<ClosedTab>> = const { RefCell::new(Vec::new()) };
     static SAVE_PENDING: Cell<bool> = const { Cell::new(false) };
     /// The session is as it should come back, while the windows of it are closing.
     static SESSION_FROZEN: Cell<bool> = const { Cell::new(false) };
@@ -80,6 +70,7 @@ pub fn run() -> glib::ExitCode {
         gtk::Window::set_default_icon_name(APP_ID);
         tab_drag::init();
         store::open();
+        closed::load();
         shortcuts::load();
         add_style();
         add_actions(app);
@@ -213,15 +204,16 @@ fn about(window: &Window) {
 
 fn open_first_window(urls: &[String]) {
     if !SESSION_OPENED.replace(true) {
-        let session = if store::flag("restore-session", true) { store::last_session() } else { Vec::new() };
+        let mut session = store::last_session();
         SESSION_FROZEN.set(false);
-        for (tabs, selected) in &session {
+        if !store::flag("restore-session", true) && !session.is_empty() {
+            // As in Chrome, they are what was closed last, so that Ctrl+Shift+T opens them.
+            closed::add_session(std::mem::take(&mut session), store::last_session_time());
+            store::save_session(&[]);
+        }
+        for (pages, selected) in &session {
             let window = new_empty_window(false);
-            for page in tabs {
-                window.append(false).load_later(page);
-            }
-            window.refresh_all_tabs();
-            window.select(*selected);
+            window.fill(pages, *selected, None);
             window.present();
         }
         if session.is_empty() && urls.is_empty() && windows().iter().all(|window| window.private) {
@@ -231,6 +223,10 @@ fn open_first_window(urls: &[String]) {
     let window = windows().into_iter().rev().find(|window| !window.private).unwrap_or_else(|| new_empty_window(false));
     for url in urls {
         window.add_tab(None, true).load(url);
+    }
+    // Only incognito windows were open.
+    if window.has_no_tabs() {
+        window.open_new_tab();
     }
     window.present();
 }
@@ -243,6 +239,11 @@ pub fn active_window() -> Option<Window> {
     windows.iter().find(|window| window.window.is_active()).or(windows.last()).cloned()
 }
 pub fn new_empty_window(private: bool) -> Window {
+    // The session was kept while there were only incognito windows. Now there is another one to save.
+    if !private && SESSION_FROZEN.replace(false) {
+        closed::session_goes();
+        save_session_soon();
+    }
     let window = Window::new(&application(), private);
     WINDOWS.with_borrow_mut(|windows| windows.push(window.clone()));
     window
@@ -305,17 +306,6 @@ pub fn register(tab: &Tab) {
 pub fn unregister(tab: &Tab) {
     trim_memory_soon();
     TABS.with_borrow_mut(|tabs| tabs.retain(|other| other != tab));
-    let url = tab.url.borrow().clone();
-    if !tab.private && !url.is_empty() && url != "about:blank" {
-        let page = store::Page { url, title: tab.title.borrow().clone() };
-        CLOSED.with_borrow_mut(|closed| {
-            let id = closed.last().map_or(0, |last| last.id + 1);
-            closed.push(ClosedTab { id, page, icon: tab.icon.borrow().clone(), time: glib::real_time() / 1_000_000 });
-        });
-    }
-    for window in windows() {
-        window.tab_list.closed_changed();
-    }
     save_session_soon();
 }
 pub fn tab_with_root(root: &gtk::Widget) -> Option<Tab> {
@@ -327,44 +317,37 @@ pub fn tab_with_view(view: u64) -> Option<Tab> {
 pub fn tab_with_page(url: &str) -> Option<Tab> {
     TABS.with_borrow(|tabs| tabs.iter().find(|tab| !tab.private && *tab.url.borrow() == url).cloned())
 }
-/// The oldest one is the first.
-pub fn closed_tabs() -> Vec<ClosedTab> {
-    CLOSED.with_borrow(Clone::clone)
-}
-/// Forgets a closed tab that is about to be opened again: the last one, unless it says which.
-pub fn take_closed(id: Option<u64>) -> Option<store::Page> {
-    CLOSED.with_borrow_mut(|closed| match id {
-        Some(id) => closed.iter().position(|closed| closed.id == id).map(|index| closed.remove(index)),
-        None => closed.pop(),
-    }).map(|closed| closed.page)
-}
-fn forget_closed(goes: impl Fn(&ClosedTab) -> bool) {
-    CLOSED.with_borrow_mut(|closed| closed.retain(|closed| !goes(closed)));
-    windows().iter().for_each(|window| window.tab_list.closed_changed());
-}
-pub fn forget_closed_tab(id: u64) {
-    forget_closed(|closed| closed.id == id);
-}
-pub fn forget_all_closed() {
-    forget_closed(|_| true);
-}
 /// What goes from the history also goes from the closed tabs, which would still tell of it.
 pub fn forget_page(url: &str) {
     store::forget(url);
-    forget_closed(|closed| closed.page.url == url);
+    closed::forget_pages(|page| page == url);
+    forget_in_kept_session(|page| page == url);
     start_page::refresh();
 }
 pub fn forget_site(host: &str) {
     store::forget_site(host);
-    forget_closed(|closed| store::host(&closed.page.url) == host);
+    closed::forget_pages(|page| store::host(page) == host);
+    forget_in_kept_session(|page| store::host(page) == host);
     start_page::refresh();
 }
 /// Forgets the pages visited since a time, in seconds.
 pub fn forget_history_since(time: i64) {
     // One may have been closed before, and its page visited again since.
     let pages = store::forget_since(time);
-    forget_closed(|closed| closed.time >= time || pages.contains(&closed.page.url));
+    closed::forget_since(time, &pages);
+    forget_in_kept_session(|page| pages.contains(page));
     start_page::refresh();
+}
+/// No window has the pages of a session that is kept, or that was not opened yet, so they can go as well.
+fn forget_in_kept_session(goes: impl Fn(&str) -> bool) {
+    if SESSION_OPENED.get() && !SESSION_FROZEN.get() {
+        return;
+    }
+    let session: Vec<_> = store::last_session().into_iter().filter_map(|(mut pages, selected)| {
+        pages.retain(|page| !goes(&page.url));
+        (!pages.is_empty()).then(|| { let last = pages.len() as u32 - 1; (pages, selected.min(last)) })
+    }).collect();
+    store::save_session(&session);
 }
 /// The one that was seen last is the first.
 pub fn recent_tabs(private: bool) -> Vec<Tab> {
@@ -438,18 +421,41 @@ pub fn save_session_soon() {
         });
     }
 }
+/// Whether the windows that are closing are the last session.
+pub fn session_is_kept() -> bool {
+    SESSION_FROZEN.get()
+}
+/// The last tab of a window was closed, which had an entry among the closed ones. This also closes the window.
+pub fn window_was_emptied(window: &Window, last: Option<u64>) {
+    if window.private || SESSION_FROZEN.get() || !SESSION_OPENED.get() || windows().iter().any(|other| !other.private && other != window) {
+        return;
+    }
+    let session: Vec<_> = last.and_then(closed::last_is_session).into_iter().collect();
+    store::save_session(&session);
+    SESSION_FROZEN.set(true);
+}
 /// Keeps the session as it is now if the windows that are about to close are the last ones.
 pub fn windows_will_close(closing: &[Window]) {
+    // It may not be open yet, and is only replaced by one that was.
+    if !SESSION_OPENED.get() {
+        return;
+    }
     if windows().iter().all(|window| window.private || closing.contains(window)) {
         save_session_now();
         SESSION_FROZEN.set(true);
     }
 }
 pub fn closing_was_declined() {
-    SESSION_FROZEN.set(false);
+    let kept = SESSION_FROZEN.replace(false);
     RESTART.set(false);
     for window in windows() {
         window.closing.set(false);
+        // The tabs that did close are no window.
+        window.keep_closed(true);
+    }
+    if kept {
+        closed::session_goes();
+        save_session_soon();
     }
 }
 pub fn quit() {
