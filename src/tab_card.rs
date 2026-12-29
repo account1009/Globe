@@ -5,12 +5,9 @@ use gtk::{gdk, glib, graphene, gsk, pango, prelude::*};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 const WIDTH: i32 = 280;
-/// In the layout of Chrome, where it also begins a bit before the tab.
+/// In the layouts of Chrome and Edge, where it also begins a bit before the tab.
 const CHROME_WIDTH: i32 = 256;
 const CHROME_START: i32 = 12;
-/// In the layout of Edge.
-const EDGE_START: i32 = 5;
-const EDGE_GAP: i32 = -3;
 /// The pointer crosses the space between two tabs in this time, and the card stays.
 const LINGER: Duration = Duration::from_millis(100);
 /// Between the tab and the card.
@@ -141,21 +138,18 @@ impl TabCard {
         let inner = &self.0;
         let Some(bounds) = inner.popover.parent().and_then(|bar| widget.compute_bounds(&bar)) else { return };
         let style = Style::of(widget);
-        let (wide, before, below) = match style {
-            Style::Chrome => (CHROME_WIDTH, CHROME_START, GAP),
-            Style::Edge => (WIDTH, EDGE_START, EDGE_GAP),
-            Style::Firefox => (WIDTH, -1, GAP),
-            Style::Gnome => (WIDTH, 0, GAP),
+        let (wide, before) = match style {
+            Style::Chrome | Style::Edge => (CHROME_WIDTH, CHROME_START),
+            Style::Firefox => (WIDTH, -1),
+            Style::Gnome => (WIDTH, 0),
         };
-        // Edge has the picture on top, and in Firefox there is space around it.
-        inner.content.reorder_child_after(&inner.preview, if style == Style::Edge { gtk::Widget::NONE } else { Some(inner.site.upcast_ref()) });
+        // In Firefox there is space around the picture.
         let around = if style == Style::Firefox { 16 } else { 0 };
         inner.preview.set_margin_start(around);
         inner.preview.set_margin_end(around);
         inner.preview.set_margin_bottom(around);
-        inner.preview.set_margin_top(match style { Style::Edge => 0, Style::Firefox => 8, _ => 12 });
-        let sides = match style { Style::Edge => 8, Style::Firefox => 23, _ => 12 };
-        inner.title.set_margin_top(if style == Style::Edge { 11 } else { 9 });
+        inner.preview.set_margin_top(if style == Style::Firefox { 8 } else { 12 });
+        let sides = if style == Style::Firefox { 23 } else { 12 };
         inner.site.set_margin_top(if style == Style::Firefox { -2 } else { 3 });
         for label in [&inner.title, &inner.site] {
             label.set_margin_start(sides);
@@ -163,7 +157,7 @@ impl TabCard {
         }
         let wide = wide - 2 * around;
         inner.content.set_width_request(wide + 2 * around);
-        inner.popover.set_offset(if widget.direction() == gtk::TextDirection::Rtl { before } else { -before }, below);
+        inner.popover.set_offset(if widget.direction() == gtk::TextDirection::Rtl { before } else { -before }, GAP);
         self.stay();
         inner.of.replace(widget.downgrade());
         inner.title.set_label(&tab.display_title());
@@ -174,8 +168,8 @@ impl TabCard {
         inner.preview.set_visible(preview.is_some());
         inner.preview.set_paintable(preview.as_ref());
         // The space below the text belongs to the picture, if there is one.
-        inner.title.set_margin_bottom(if (preview.is_none() || style == Style::Edge) && site.is_empty() { 9 } else { 0 });
-        inner.site.set_margin_bottom(if preview.is_none() || style == Style::Edge { 9 } else { 0 });
+        inner.title.set_margin_bottom(if preview.is_none() && site.is_empty() { 9 } else { 0 });
+        inner.site.set_margin_bottom(if preview.is_none() { 9 } else { 0 });
         inner.popover.set_pointing_to(Some(&gdk::Rectangle::new(bounds.x() as i32, bounds.y() as i32, bounds.width() as i32, bounds.height() as i32)));
         inner.popover.popup();
         // Its size may be another one than for the tab before.
