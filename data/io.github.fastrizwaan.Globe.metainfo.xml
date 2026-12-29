@@ -81,6 +81,14 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.4.1" date="2026-12-29">
+      <description>
+        <ul>
+          <li>In the Chrome style, a tab with a long title no longer reacts when the pointer is on the next tab</li>
+          <li>Ten more extensions were tested and work, among them Dark Reader, SponsorBlock, Privacy Badger and Violentmonkey</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-29">
       <description>
         <ul>
