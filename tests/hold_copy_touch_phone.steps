@@ -1,0 +1,29 @@
+# Copies with nothing but a finger, pastes into a text field, and selects in there: input bravo, input bravobravo.
+wait 5
+hold 100 25 0.9
+wait 1
+hold 100 25 0.9
+wait 1
+tap 134 47
+wait 1
+hold 60 125 0.9
+wait 1
+tap 95 288
+wait 1
+shot pasted
+hold 20 125 0.9 160 125
+wait 1
+shot selected
+hold 30 125 0.9
+wait 1
+shot menu
+tap 65 256
+wait 1
+tap 150 125
+wait 1
+hold 150 125 0.9
+wait 1
+shot menu_again
+tap 185 288
+wait 1
+shot pasted_again

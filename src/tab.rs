@@ -113,6 +113,12 @@ impl Tab {
         }));
         tab.page.connect_swipe(move |swipe| show_swipe(&sign, swipe));
         let weak = Rc::downgrade(&tab.0);
+        tab.page.connect_menu({
+            let weak = weak.clone();
+            move |event| if let Some(tab) = weak.upgrade() {
+                dialogs::context_menu(&Tab(tab), event);
+            }
+        });
         tab.page.connect_shortcut(move |key, state| {
             let Some(tab) = weak.upgrade() else { return };
             if let Some(action) = crate::shortcuts::action_for(unsafe { glib::translate::from_glib(key) }, state) {
@@ -358,7 +364,9 @@ impl Tab {
                 }
             }
             Kind::Select => dialogs::select(self, event),
-            Kind::ContextMenu => dialogs::context_menu(self, event),
+            Kind::ContextMenu => if let Some(event) = self.page.menu_to_show(event) {
+                dialogs::context_menu(self, event);
+            },
             _ => eprintln!("Globe: unexpected {:?} for view {view}", event.kind),
         }
     }

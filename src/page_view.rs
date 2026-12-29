@@ -18,6 +18,8 @@ const PAGE_END_WAIT: Duration = Duration::from_millis(400);
 const PREVIEW_WIDTH: f32 = 480.0;
 /// For what a page does with a tap, such as to put the cursor into a text field.
 const TAP_WAIT: Duration = Duration::from_millis(200);
+/// How far a finger may move and still tap or rest.
+const TAP_REACH: f64 = 8.0;
 /// The radius of the corners of a window.
 const CORNER: f64 = 15.0;
 /// How far fingers move on a touchpad to go back or forward, and until it is clear that they go sideways.
@@ -36,6 +38,20 @@ const LATE_FRAME_RATE: f64 = 1.0;
 pub struct Swipe {
     pub back: bool,
     pub way: f64,
+}
+
+/// What a finger does that rested on the page for a while, instead of scrolling.
+#[derive(Default)]
+pub enum Hold {
+    #[default]
+    No,
+    /// The page was asked for its menu, which tells what is under the finger.
+    Asked,
+    /// The menu of a text field waits for the finger to go, as that may select text instead.
+    Field(engine::Event),
+    Selects,
+    /// There is nothing left to do for the finger.
+    Done,
 }
 
 mod imp {
@@ -80,6 +96,9 @@ mod imp {
         pub swipe_offer: Cell<Option<bool>>,
         /// What the fingers on the touchpad do, when it is not scrolling.
         pub swipe: Cell<Option<Swipe>>,
+        pub hold: RefCell<Hold>,
+        pub finger_is_down: Cell<bool>,
+        pub on_menu: RefCell<Option<Box<dyn Fn(engine::Event)>>>,
         pub on_swipe: RefCell<Option<Box<dyn Fn(Option<Swipe>)>>>,
         pub on_frame: RefCell<Option<Box<dyn Fn()>>>,
         /// Hands frames to the compositor of the desktop where that is possible, rather than drawing them into the window.
@@ -361,6 +380,7 @@ impl PageView {
 
     pub fn detach(&self) {
         self.stop_glide();
+        self.imp().hold.take();
         let view = self.imp().view.replace(0);
         self.imp().frame.replace(None);
         self.imp().asked_for_size.set(None);
@@ -454,6 +474,11 @@ impl PageView {
 
     pub fn connect_swipe(&self, callback: impl Fn(Option<Swipe>) + 'static) {
         self.imp().on_swipe.replace(Some(Box::new(callback)));
+    }
+
+    /// For the menus that the page view held back.
+    pub fn connect_menu(&self, callback: impl Fn(engine::Event) + 'static) {
+        self.imp().on_menu.replace(Some(Box::new(callback)));
     }
 
     pub fn connect_frame(&self, callback: impl Fn() + 'static) {
@@ -656,6 +681,72 @@ impl PageView {
         }
     }
 
+    /// A finger rests on the page. Only the page knows what is there, and tells when it is asked for its menu.
+    fn ask_what_is_held(&self) {
+        self.grab_focus();
+        self.imp().hold.replace(Hold::Asked);
+        for (kind, buttons) in [(2, 0), (0, 2), (1, 0)] {
+            self.imp().buttons.set(buttons);
+            self.send_mouse(kind, if kind == 2 { 0 } else { 2 }, gdk::ModifierType::empty(), 1);
+        }
+    }
+
+    /// Takes the menu that the page wants to show, and returns it if it is to be shown now.
+    pub fn menu_to_show(&self, event: engine::Event) -> Option<engine::Event> {
+        let imp = self.imp();
+        if !matches!(*imp.hold.borrow(), Hold::Asked) {
+            return Some(event);
+        }
+        // From now on the finger does not scroll.
+        self.send_scroll(0.0, 0.0, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
+        self.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
+        let is_down = imp.finger_is_down.get();
+        let is_on_selection = event.s3.as_deref().is_some_and(|text| !text.trim().is_empty());
+        if is_on_selection || event.c & (engine::MENU_LINK | engine::MENU_IMAGE | engine::MENU_MEDIA) != 0 {
+            imp.hold.replace(Hold::Done);
+            return Some(event);
+        }
+        if event.c & engine::MENU_EDITABLE != 0 {
+            imp.hold.replace(if is_down { Hold::Field(event) } else { return Some(event) });
+            return None;
+        }
+        self.select_held_word();
+        if !is_down {
+            self.end_hold(true);
+        }
+        None
+    }
+
+    /// Selects the word under the finger, and more once it moves.
+    fn select_held_word(&self) {
+        self.imp().hold.replace(Hold::Selects);
+        self.imp().buttons.set(1);
+        self.send_mouse(0, 1, gdk::ModifierType::empty(), 2);
+    }
+
+    /// The finger that rested on the page is gone, or another one came. Returns whether it did more than scrolling.
+    fn end_hold(&self, lifted: bool) -> bool {
+        let imp = self.imp();
+        match imp.hold.take() {
+            Hold::No => return false,
+            Hold::Asked => {
+                imp.hold.replace(Hold::Asked);
+            }
+            Hold::Field(event) => if lifted && let Some(callback) = &*imp.on_menu.borrow() {
+                callback(event);
+            },
+            Hold::Selects => {
+                imp.buttons.set(0);
+                // Outside of the page, as this would be a click for what is under the finger.
+                let place = imp.pointer.replace((-10.0, -10.0));
+                self.send_mouse(1, 1, gdk::ModifierType::empty(), 2);
+                imp.pointer.set(place);
+            }
+            Hold::Done => {}
+        }
+        true
+    }
+
     /// Fingers came down, on a touchpad or a touchscreen, and hold the page. Returns whether it was moving.
     fn hold_page(&self) -> bool {
         let imp = self.imp();
@@ -802,6 +893,7 @@ impl PageView {
                 }
             }
             if event.event_type() == gdk::EventType::ButtonPress {
+                imp.hold.take();
                 widget.stop_glide();
                 widget.grab_focus();
                 imp.buttons.set(imp.buttons.get() | bit);
@@ -880,6 +972,8 @@ impl PageView {
             // A page that came to its end stands still before its time.
             let glides = widget.hold_page();
             caught.set(glides && imp.last_frame.get().is_some_and(|frame| frame.elapsed() < Duration::from_millis(100)));
+            imp.hold.take();
+            imp.finger_is_down.set(true);
             // The finger that stays after a pinch begins another drag.
             if is(gesture, gdk::EventType::TouchBegin) {
                 pinched.set(false);
@@ -898,18 +992,44 @@ impl PageView {
                 way.pop_front();
             }
             drop(way);
+            let imp = widget.imp();
+            let moved = x.hypot(y) >= TAP_REACH;
+            if moved && matches!(*imp.hold.borrow(), Hold::Field(_)) {
+                widget.select_held_word();
+            }
+            match *imp.hold.borrow() {
+                Hold::No => {}
+                // The page has no menu here, or is slow.
+                Hold::Asked => if !moved { return },
+                Hold::Selects => {
+                    let (left, top) = gesture.start_point().unwrap_or_default();
+                    if imp.pointer.replace((left + x, top + y)) != (left + x, top + y) {
+                        widget.send_mouse(2, 0, gdk::ModifierType::empty(), 0);
+                    }
+                    return;
+                }
+                Hold::Field(_) | Hold::Done => return,
+            }
+            if moved {
+                imp.hold.take();
+            }
             widget.send_scroll(before.0 - x, before.1 - y, true, PRECISE_ONGOING, gdk::ModifierType::empty());
         }));
         touch.connect_drag_end(glib::clone!(#[weak(rename_to = widget)] self, move |gesture, x, y| {
             let end = || widget.send_scroll(0.0, 0.0, true, PRECISE_ENDED, gdk::ModifierType::empty());
             // The engine leaves a page alone that got some momentum from here, even none.
             let rest = || widget.send_scroll(0.0, 0.0, true, PRECISE_MOMENTUM, gdk::ModifierType::empty());
+            widget.imp().finger_is_down.set(false);
+            if widget.end_hold(is(gesture, gdk::EventType::TouchEnd)) {
+                rest();
+                return end();
+            }
             // It also ends as a second finger comes down.
             if pinched.get() || !is(gesture, gdk::EventType::TouchEnd) {
                 rest();
                 return end();
             }
-            if x.hypot(y) < 8.0 {
+            if x.hypot(y) < TAP_REACH {
                 rest();
                 end();
                 widget.grab_focus();
@@ -938,6 +1058,15 @@ impl PageView {
             widget.let_page_go(speed.0, speed.1);
         }));
         self.add_controller(touch);
+
+        let hold = gtk::GestureLongPress::builder().touch_only(true).build();
+        hold.connect_pressed(glib::clone!(#[weak(rename_to = widget)] self, move |_, x, y| {
+            if widget.view() != 0 {
+                widget.imp().pointer.set((x, y));
+                widget.ask_what_is_held();
+            }
+        }));
+        self.add_controller(hold);
 
         let im = gtk::IMMulticontext::new();
         im.connect_commit(glib::clone!(#[weak(rename_to = widget)] self, move |_, text| {

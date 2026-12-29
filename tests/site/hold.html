@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><title>Hold</title>
+<style>body { margin: 0; font: 20px/50px monospace } div, iframe, img { height: 50px; display: block; border: 0; overflow: hidden } iframe { width: 100% }</style>
+<div onclick="log('card')">alpha bravo charlie delta</div>
+<div><a href="second.html">a link to follow</a></div>
+<div><input id=t style="width:200px;font:20px monospace" oninput="log('input ' + value)"></div>
+<iframe srcdoc="<body style='margin:0;font:20px/50px monospace' onclick='parent.log(&quot;frame clicked&quot;)'>inner words here<script>onselectionchange=document.onselectionchange=()=>parent.told('frame '+getSelection())</script>"></iframe>
+<div oncontextmenu="log('menu declined'); return false">nothing to see here</div>
+<div><img src="icon.png"></div>
+<div style="height:3000px">the rest</div>
+<script>
+// Tells what is selected once that stays the same for a while, and about all that a finger should not do by holding.
+let timer;
+function log(text) { fetch('/log?' + encodeURIComponent(text)) }
+function told(text) { clearTimeout(timer); timer = setTimeout(() => log('selected ' + text), 300) }
+document.onselectionchange = () => told(getSelection());
+for (const name of ['click', 'dblclick']) addEventListener(name, event => log(name + ' ' + event.target.tagName));
+let last; onscroll = () => { clearTimeout(last); last = setTimeout(() => log('scrolled ' + (scrollY > 0)), 300) };
+</script>

@@ -123,6 +123,12 @@ try:
                 rdcall('NotifyTouchMotion', '(sudd)', stream, 0, x1 + (x2 - x1) * i / 20, y1 + (y2 - y1) * i / 20); time.sleep(.016)
             if len(rest.split()) == 5: time.sleep(float(rest.split()[4])) # before the finger is lifted
             rdcall('NotifyTouchUp', '(u)', 0); time.sleep(.1)
+        elif cmd == 'hold': # a finger, which rests on a place for some seconds, and may go to another one before it leaves
+            p = [float(v) for v in rest.split()]; x, y = p[0] * scale, p[1] * scale
+            rdcall('NotifyTouchDown', '(sudd)', stream, 0, x, y); time.sleep(p[2])
+            for i in range(1, 21) if len(p) > 3 else ():
+                rdcall('NotifyTouchMotion', '(sudd)', stream, 0, x + (p[3] * scale - x) * i / 20, y + (p[4] * scale - y) * i / 20); time.sleep(.016)
+            rdcall('NotifyTouchUp', '(u)', 0); time.sleep(.1)
         elif cmd == 'pinch': # two fingers, which go apart from a place
             x, y = (float(v) * scale for v in rest.split())
             for i in range(21):

@@ -1,0 +1,41 @@
+# A finger that rests on the page selects the word there, and more if it goes on, or gets the menu of what is there.
+# No click, dblclick or card, apart from the tap in the end.
+wait 5
+hold 100 25 0.9
+wait 1
+shot word
+hold 100 25 0.9
+wait 1
+shot selected_menu
+key Escape
+wait 1
+hold 30 25 0.9 240 25
+wait 1
+shot words
+hold 60 75 0.9
+wait 1
+shot link_menu
+key Escape
+wait 1
+hold 60 125 0.9
+wait 1
+shot field_menu
+key Escape
+wait 0.5
+hold 20 175 0.9
+wait 1
+shot frame
+hold 60 225 0.9
+wait 1
+hold 25 275 0.9
+wait 1
+shot picture_menu
+key Escape
+wait 1
+swipe 180 500 180 300
+wait 1.5
+shot scrolled
+swipe 180 300 180 600
+wait 1.5
+tap 100 25
+wait 1
