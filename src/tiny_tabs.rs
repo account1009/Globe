@@ -4,7 +4,7 @@
 //! libadwaita has no setting for this. How far it shrinks tabs is the natural width that they report, which is fixed, but
 //! a layout manager comes before a widget's own layout. Should a later version build its tab bar in another way, then the
 //! tabs are not found, and keep their usual width.
-use crate::tab_card::TabCard;
+use crate::{store::Style, tab_card::TabCard};
 use adw::subclass::prelude::*;
 use gtk::{glib, glib::translate::ToGlibPtr, prelude::*};
 
@@ -36,7 +36,7 @@ mod imp {
         }
 
         fn allocate(&self, tab: &gtk::Widget, width: i32, height: i32, baseline: i32) {
-            let chrome = tab.root().is_some_and(|window| window.has_css_class("chrome"));
+            let chrome = tab.root().is_some_and(|window| window.has_css_class("strip"));
             // The curves of a tab are outside of its place.
             if let Some(place) = tab.parent() {
                 let overflow = if chrome { gtk::Overflow::Visible } else { gtk::Overflow::Hidden };
@@ -68,7 +68,10 @@ mod imp {
                     child.set_child_visible(!icon_only);
                 } else if child.has_css_class("tab-indicator") {
                     indicator = Some(child);
-                } else if child.is::<gtk::Image>() {
+                } else if let Some(image) = child.downcast_ref::<gtk::Image>() {
+                    // Firefox has no icon for a website without one, if there is a title.
+                    let none = !icon_only && Style::of(tab) == Style::Firefox && image.gicon().is_some_and(|icon| icon.is::<gtk::gio::ThemedIcon>());
+                    image.set_opacity(if none { 0.0 } else { 1.0 });
                     icon = Some(child);
                 } else {
                     // The line below a tab that needs attention.
@@ -111,14 +114,19 @@ mod imp {
         let place = |child: &gtk::Widget, x: i32, wide: i32| {
             child.size_allocate(&gtk::Allocation::new(if rtl { width - x - wide } else { x }, 0, wide, height), baseline);
         };
+        let style = Style::of(tab);
+        let gap = match style { Style::Edge => ICON_GAP - 1, Style::Firefox => ICON_GAP - 4, _ => ICON_GAP };
         let (mut start, mut end, mut title) = (0, width, None);
         for child in children(tab).filter(|child| child.is_visible()) {
             if child.has_css_class("tab-title") {
                 title = Some(child);
-            } else if child.is::<gtk::Image>() {
+            } else if let Some(image) = child.downcast_ref::<gtk::Image>() {
+                if image.opacity() == 0.0 {
+                    continue;
+                }
                 let wide = wish(&child);
                 place(&child, start, wide);
-                start += wide + ICON_GAP;
+                start += wide + gap;
             } else if child.has_css_class("tab-close-button") {
                 end -= wish(&child);
             }
@@ -131,8 +139,9 @@ mod imp {
         if let Some(title) = title {
             // Its smallest width is with the end faded out.
             let wide = (end - start).min(wish(&title)).max(title.measure(gtk::Orientation::Horizontal, -1).0);
-            // A bit lower than the middle, so that the letters and the icon seem to stand on the same line.
-            title.size_allocate(&gtk::Allocation::new(if rtl { width - start - wide } else { start }, 1, wide, height), baseline);
+            // A bit lower than the middle, so that the letters and the icon seem to stand on the same line. Edge and Firefox do not.
+            let low = i32::from(style == Style::Chrome);
+            title.size_allocate(&gtk::Allocation::new(if rtl { width - start - wide } else { start }, low, wide, height), baseline);
         }
     }
 
@@ -206,7 +215,7 @@ pub fn allow(bar: &adw::TabBar) {
                     // The card would be behind it.
                     if let Some(close) = children(&tab).find(|child| child.has_css_class("tab-close-button")) {
                         close.set_has_tooltip(false);
-                        close.connect_opacity_notify(|close| if close.opacity() < 1.0 && close.root().is_some_and(|window| window.has_css_class("chrome")) {
+                        close.connect_opacity_notify(|close| if close.opacity() < 1.0 && close.root().is_some_and(|window| window.has_css_class("strip")) {
                             close.set_opacity(1.0);
                         });
                     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The address bar in the middle of the header bar. It shows the site between the site menu and the reload button, and
 //! turns into a text entry with suggestions below it once it is clicked.
-use crate::{app, engine, shortcuts, site_panel::SitePanel, start_page, store, tab::Tab};
+use crate::{app, engine, shortcuts, site_panel::SitePanel, start_page, store::{self, Style}, tab::Tab};
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use std::{cell::{Cell, RefCell}, collections::HashMap, ops::Range, rc::Rc, time::Duration};
 
@@ -12,7 +12,6 @@ enum Target {
     Url(String),
     Tab(Tab),
 }
-#[derive(Clone)]
 struct Suggestion {
     target: Target,
     /// What the entry shows while the suggestion is selected.
@@ -21,6 +20,15 @@ struct Suggestion {
     icon: Option<gdk::Paintable>,
     /// Whether it came from the search engine.
     web: bool,
+    /// What its line says, unless it has two of them.
+    line: Option<(gtk::Label, Line)>,
+}
+/// What a line of the list says, in the styles that have one for each suggestion.
+struct Line {
+    title: String,
+    detail: String,
+    link: bool,
+    bold: Vec<Range<usize>>,
 }
 /// What a row of the list says.
 struct Row<'a> {
@@ -54,6 +62,9 @@ pub struct Inner {
     row: gtk::Box,
     /// Whether the address is shown as in Chrome: at the start, and with what is after the website.
     whole: Cell<bool>,
+    style: Cell<Style>,
+    /// Bookmarks the page, in the styles that have this next to the address.
+    star: gtk::Button,
     progress: gtk::ProgressBar,
     entry: gtk::Entry,
     popover: gtk::Popover,
@@ -218,6 +229,8 @@ impl Location {
         let row = gtk::Box::builder().css_classes(["linked"]).build();
         row.append(&site_menu_button);
         row.append(&open);
+        let star = gtk::Button::builder().tooltip_text("Add Bookmark…").action_name("win.bookmark").visible(false).css_classes(["star"]).build();
+        row.append(&star);
         row.append(&reload);
         let progress = gtk::ProgressBar::builder().valign(gtk::Align::End).visible(false).can_target(false).pulse_step(0.08).css_classes(["osd"]).build();
         let display = gtk::Overlay::builder().child(&row).build();
@@ -236,7 +249,7 @@ impl Location {
         root.add_named(&display, Some("display"));
         root.add_named(&entry, Some("edit"));
         let this = Location(Rc::new(Inner {
-            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, site_popover, site_panel: SitePanel::new(), zoom, reload, row, whole: Default::default(), progress, entry, popover, list, scroller, private,
+            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, site_popover, site_panel: SitePanel::new(), zoom, reload, row, whole: Default::default(), style: Cell::new(Style::Gnome), star, progress, entry, popover, list, scroller, private,
             suggestions: Default::default(), completing: Default::default(), web: Default::default(), web_at: Default::default(), question: Default::default(), asking: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
             updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
         }));
@@ -356,6 +369,10 @@ impl Location {
         self.show_target();
     }
 
+    pub fn set_style(&self, style: Style) {
+        self.style.set(style);
+    }
+
     /// Shows whether what is in the entry is an address, or else with what it is searched.
     fn show_target(&self) {
         let selected = self.list.selected_row().map(|row| row.index() as usize);
@@ -366,10 +383,15 @@ impl Location {
         let text = self.entry.text();
         let icon = self.whole.get().then(|| match engine::url_from_input(&text) {
             Some(_) if !text.trim().is_empty() => "globe-website-symbolic".to_owned(),
-            _ => store::search_engine().icon(),
+            _ => self.search_icon(),
         });
         self.entry.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, icon.as_deref());
         self.entry.set_icon_activatable(gtk::EntryIconPosition::Primary, false);
+    }
+
+    /// Edge has a magnifier where the others show the search engine.
+    fn search_icon(&self) -> String {
+        if self.style.get() == Style::Edge { Style::Edge.icon("search", "") } else { store::search_engine().icon() }
     }
 
     /// Takes the button for reloading back, after it was somewhere else.
@@ -420,11 +442,14 @@ impl Location {
     fn show_address(&self) {
         let url = self.full_url.borrow().clone();
         let icon = match self.whole.get() {
-            true if url.is_empty() => store::search_engine().icon(),
-            true => "globe-tune-symbolic".to_owned(),
+            true if url.is_empty() => self.search_icon(),
+            // The shield has a check mark, which would not be true for this.
+            true if self.style.get() == Style::Firefox && describe(&url).0.starts_with("Not Secure") => "channel-insecure-symbolic".to_owned(),
+            true => self.style.get().icon("site", "globe-tune-symbolic"),
             false => "view-more-symbolic".to_owned(),
         };
         // A new tab has no website, and the button only shows what is searched.
+        self.star.set_visible(self.whole.get() && self.style.get() != Style::Chrome && !url.is_empty());
         self.site_menu_button.set_can_target(!(self.whole.get() && url.is_empty()));
         // Setting it makes a new image each time.
         if self.site_menu_button.icon_name().as_deref() != Some(icon.as_str()) {
@@ -465,12 +490,16 @@ impl Location {
         }
 
         let loading = tab.has(engine::LOADING);
-        self.reload.set_icon_name(if loading { "process-stop-symbolic" } else { "view-refresh-symbolic" });
+        self.reload.set_icon_name(&if loading { "process-stop-symbolic".to_owned() } else { self.style.get().icon("reload", "view-refresh-symbolic") });
+        let marked = store::is_bookmarked(&url);
+        self.star.set_icon_name(&self.style.get().icon(if marked { "starred" } else { "star" }, "non-starred-symbolic"));
+        self.star.set_tooltip_text(Some(if marked { "Edit Bookmark…" } else { "Add Bookmark…" }));
+        if marked { self.star.add_css_class("marked") } else { self.star.remove_css_class("marked") }
         self.reload.set_tooltip_text(Some(if loading { "Stop" } else { "Reload" }));
         self.reload.set_action_name(Some(if loading { "win.stop" } else { "win.reload" }));
         self.show_loading(loading);
 
-        self.fill_site_menu(store::is_bookmarked(&url), tab.has(engine::MUTED), tab.has(engine::PLAYS_AUDIO));
+        self.fill_site_menu(marked, tab.has(engine::MUTED), tab.has(engine::PLAYS_AUDIO));
     }
 
     /// Has the menu made again, for other shortcuts.
@@ -538,6 +567,7 @@ impl Location {
         let index = self.list.selected_row().map_or(0, |row| row.index());
         let Some(text) = self.suggestions.borrow().get(index as usize).map(|suggestion| suggestion.text.clone()) else { return };
         let typed = self.typed.borrow().chars().count();
+        self.write_lines();
         if self.entry.text() != text {
             self.set_text(&text);
             if index == 0 && text.chars().count() > typed {
@@ -593,9 +623,12 @@ impl Location {
             }
         }
         self.list.select_row(self.list.row_at_index(0).as_ref());
+        self.write_lines();
         self.scroller.vadjustment().set_value(0.0);
-        let width = self.root.width();
-        self.scroller.set_size_request(if self.whole.get() { width + 2 } else { -1 }, -1);
+        // In Chrome there is a line around the address, and in Firefox the list is wider.
+        let more = match self.style.get() { Style::Firefox => 0, _ => 2 };
+        let width = self.root.width() + more;
+        self.scroller.set_size_request(if self.whole.get() { width } else { -1 }, -1);
         self.popover.set_size_request(if self.whole.get() { -1 } else { self.entry.width() }, -1);
         self.popover.popup();
         // The entry does not lay the list out again when its length changes.
@@ -615,11 +648,16 @@ impl Location {
     }
 
     fn add_search(&self, at: Option<usize>, engine: &store::SearchEngine, text: &str, web: bool) {
-        let icon = gtk::Image::from_icon_name("system-search-symbolic");
+        let style = if self.whole.get() { self.style.get() } else { Style::Gnome };
+        let icon = gtk::Image::from_icon_name(&style.icon("search", "system-search-symbolic"));
         let typed = self.typed.borrow().trim().to_lowercase();
         // What the search engine adds is what tells its suggestions apart.
         let bold = if web && text.to_lowercase().starts_with(&typed) && text.is_char_boundary(typed.len()) { vec![typed.len()..text.len()] } else { Vec::new() };
-        let detail = if web && self.whole.get() { String::new() } else { format!("{} Search", engine.name) };
+        let detail = match style {
+            Style::Firefox => format!("Search with {}", engine.name),
+            Style::Chrome | Style::Edge if web => String::new(),
+            _ => format!("{} Search", engine.name),
+        };
         let row = Row { icon, title: text, detail: &detail, link: false, bold, page: None };
         let shown = if at.is_none() && self.suggestions.borrow().is_empty() { self.typed.borrow().clone() } else { text.to_owned() };
         self.add(at, row, Target::Url(engine.search(text)), shown, web);
@@ -637,16 +675,11 @@ impl Location {
         let icon = row.icon.paintable();
         let grid = gtk::Grid::builder().column_spacing(if self.whole.get() { 0 } else { 6 }).row_spacing(3).valign(gtk::Align::Center).build();
         grid.attach(&row.icon, 0, 0, 1, 1);
+        let mut line = None;
         if self.whole.get() {
-            let line = match (row.detail, row.title) {
-                ("", title) => title.to_owned(),
-                (detail, title) if detail == title => title.to_owned(),
-                (detail, title) => format!("{title} - {detail}"),
-            };
-            let both = line.len() > row.title.len();
-            let words = label(&line, &[]);
-            words.set_attributes(Some(&self.attributes(&row, &line, both)));
+            let words = label("", &[]);
             grid.attach(&words, 1, 0, 1, 1);
+            line = Some((words, Line { title: row.title.to_owned(), detail: row.detail.to_owned(), link: row.link, bold: row.bold }));
         } else {
             grid.attach(&label(row.title, &[]), 1, 0, 1, 1);
             grid.attach(&label(row.detail, &["dim-label", "caption"]), 1, 1, 1, 1);
@@ -664,34 +697,63 @@ impl Location {
         let mut suggestions = self.suggestions.borrow_mut();
         let at = at.unwrap_or(suggestions.len());
         self.list.insert(&grid, at as i32);
-        suggestions.insert(at, Suggestion { target, text, icon, web });
+        suggestions.insert(at, Suggestion { target, text, icon, web, line });
     }
 
-    /// The colors of a line in the list as in Chrome: the title, and the address in blue.
-    fn attributes(&self, row: &Row, line: &str, both: bool) -> pango::AttrList {
+    /// Writes the lines of the list. What the selected one says can be more than in the others, and in other colors.
+    fn write_lines(&self) {
+        let selected = self.list.selected_row().map_or(-1, |row| row.index());
+        for (index, suggestion) in self.suggestions.borrow().iter().enumerate() {
+            let Some((label, line)) = &suggestion.line else { continue };
+            let (text, attributes) = self.write_line(line, index as i32 == selected);
+            if label.text() != text {
+                label.set_label(&text);
+            }
+            label.set_attributes(Some(&attributes));
+        }
+    }
+
+    /// A line as in the browser of the style: the title, and the address in blue.
+    fn write_line(&self, line: &Line, selected: bool) -> (String, pango::AttrList) {
+        let firefox = self.style.get() == Style::Firefox;
+        // Firefox says how it searches only where that would happen.
+        let both = !line.detail.is_empty() && line.detail != line.title && (line.link || selected || !firefox);
+        let text = if both { format!("{}{}{}", line.title, if firefox { "  •  " } else { " - " }, line.detail) } else { line.title.clone() };
         let attributes = pango::AttrList::new();
         let add = |mut attribute: pango::Attribute, range: Range<usize>| {
             attribute.set_start_index(range.start as u32);
             attribute.set_end_index(range.end as u32);
             attributes.insert(attribute);
         };
-        let start = if both { line.len() - row.detail.len() } else { 0 };
+        let start = if both { text.len() - line.detail.len() } else { 0 };
+        // There, the selected one is on blue.
+        let blue = line.link && !(firefox && selected);
         if both {
-            add(pango::AttrInt::new_foreground_alpha(u16::MAX / 100 * 65).upcast(), row.title.len()..if row.link { start } else { line.len() });
+            let dim = !(firefox && selected);
+            add(pango::AttrInt::new_foreground_alpha(u16::MAX / 100 * 65).upcast(), line.title.len()..if dim && !line.link { text.len() } else { start });
+            if firefox {
+                add(pango::AttrFloat::new_scale(0.87).upcast(), start..text.len());
+            }
         }
-        if row.link && (both || row.title == row.detail) {
-            let (red, green, blue) = if adw::StyleManager::default().is_dark() { (0xa8, 0xc7, 0xfa) } else { (0x0b, 0x57, 0xd0) };
-            add(pango::AttrColor::new_foreground(red * 257, green * 257, blue * 257).upcast(), start..line.len());
+        if blue && (both || line.title == line.detail) {
+            let (red, green, blue) = match (self.style.get(), adw::StyleManager::default().is_dark()) {
+                (Style::Edge, false) => (0x0f, 0x54, 0xcd),
+                (Style::Firefox, false) => (0x1b, 0x6a, 0xcb),
+                (Style::Firefox, true) => (0x62, 0xa0, 0xea),
+                (_, false) => (0x0b, 0x57, 0xd0),
+                (_, true) => (0xa8, 0xc7, 0xfa),
+            };
+            add(pango::AttrColor::new_foreground(red * 257, green * 257, blue * 257).upcast(), start..text.len());
         }
-        for range in &row.bold {
+        for range in &line.bold {
             add(pango::AttrInt::new_weight(pango::Weight::Bold).upcast(), range.clone());
         }
-        if both && row.link {
-            for range in matches(row.detail, self.typed.borrow().trim()) {
+        if both && line.link && !firefox {
+            for range in matches(&line.detail, self.typed.borrow().trim()) {
                 add(pango::AttrInt::new_weight(pango::Weight::Bold).upcast(), start + range.start..start + range.end);
             }
         }
-        attributes
+        (text, attributes)
     }
 
     /// Takes a page out of the history and out of the list.
@@ -751,6 +813,7 @@ impl Location {
         let typed = self.typed.borrow().trim().to_owned();
         self.web.replace(web_suggestions(answer, &typed));
         self.add_web();
+        self.write_lines();
         if self.popover.is_visible() {
             self.popover.present();
         }

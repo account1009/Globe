@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is shown below a tab under the pointer: its title and site, and what its page looked like unless that can be seen.
-use crate::{app, tab_list};
+use crate::{app, store::Style, tab_list};
 use gtk::{gdk, glib, graphene, gsk, pango, prelude::*};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
@@ -8,6 +8,9 @@ const WIDTH: i32 = 280;
 /// In the layout of Chrome, where it also begins a bit before the tab.
 const CHROME_WIDTH: i32 = 256;
 const CHROME_START: i32 = 12;
+/// In the layout of Edge.
+const EDGE_START: i32 = 5;
+const EDGE_GAP: i32 = -3;
 /// The pointer crosses the space between two tabs in this time, and the card stays.
 const LINGER: Duration = Duration::from_millis(100);
 /// Between the tab and the card.
@@ -40,7 +43,7 @@ impl TabCard {
     pub fn new(bar: &adw::TabBar) -> Self {
         let label = |lines: i32, classes: &[&str]| gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).lines(lines)
             .ellipsize(pango::EllipsizeMode::End).max_width_chars(30).margin_start(12).margin_end(12).css_classes(classes.to_vec()).build();
-        let (title, site) = (label(2, &[]), label(1, &["caption", "dim-label"]));
+        let (title, site) = (label(2, &["title"]), label(1, &["caption", "dim-label"]));
         let preview = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover).can_shrink(true).margin_top(12).build();
         let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(WIDTH).overflow(gtk::Overflow::Hidden).build();
         title.set_margin_top(9);
@@ -137,10 +140,30 @@ impl TabCard {
         let Some(tab) = app::tab_with_root(&page.child()) else { return };
         let inner = &self.0;
         let Some(bounds) = inner.popover.parent().and_then(|bar| widget.compute_bounds(&bar)) else { return };
-        let chrome = widget.root().is_some_and(|window| window.has_css_class("chrome"));
-        let (wide, before) = if chrome { (CHROME_WIDTH, CHROME_START) } else { (WIDTH, 0) };
-        inner.content.set_width_request(wide);
-        inner.popover.set_offset(if widget.direction() == gtk::TextDirection::Rtl { before } else { -before }, GAP);
+        let style = Style::of(widget);
+        let (wide, before, below) = match style {
+            Style::Chrome => (CHROME_WIDTH, CHROME_START, GAP),
+            Style::Edge => (WIDTH, EDGE_START, EDGE_GAP),
+            Style::Firefox => (WIDTH, -1, GAP),
+            Style::Gnome => (WIDTH, 0, GAP),
+        };
+        // Edge has the picture on top, and in Firefox there is space around it.
+        inner.content.reorder_child_after(&inner.preview, if style == Style::Edge { gtk::Widget::NONE } else { Some(inner.site.upcast_ref()) });
+        let around = if style == Style::Firefox { 16 } else { 0 };
+        inner.preview.set_margin_start(around);
+        inner.preview.set_margin_end(around);
+        inner.preview.set_margin_bottom(around);
+        inner.preview.set_margin_top(match style { Style::Edge => 0, Style::Firefox => 8, _ => 12 });
+        let sides = match style { Style::Edge => 8, Style::Firefox => 23, _ => 12 };
+        inner.title.set_margin_top(if style == Style::Edge { 11 } else { 9 });
+        inner.site.set_margin_top(if style == Style::Firefox { -2 } else { 3 });
+        for label in [&inner.title, &inner.site] {
+            label.set_margin_start(sides);
+            label.set_margin_end(sides);
+        }
+        let wide = wide - 2 * around;
+        inner.content.set_width_request(wide + 2 * around);
+        inner.popover.set_offset(if widget.direction() == gtk::TextDirection::Rtl { before } else { -before }, below);
         self.stay();
         inner.of.replace(widget.downgrade());
         inner.title.set_label(&tab.display_title());
@@ -151,8 +174,8 @@ impl TabCard {
         inner.preview.set_visible(preview.is_some());
         inner.preview.set_paintable(preview.as_ref());
         // The space below the text belongs to the picture, if there is one.
-        inner.title.set_margin_bottom(if preview.is_none() && site.is_empty() { 9 } else { 0 });
-        inner.site.set_margin_bottom(if preview.is_none() { 9 } else { 0 });
+        inner.title.set_margin_bottom(if (preview.is_none() || style == Style::Edge) && site.is_empty() { 9 } else { 0 });
+        inner.site.set_margin_bottom(if preview.is_none() || style == Style::Edge { 9 } else { 0 });
         inner.popover.set_pointing_to(Some(&gdk::Rectangle::new(bounds.x() as i32, bounds.y() as i32, bounds.width() as i32, bounds.height() as i32)));
         inner.popover.popup();
         // Its size may be another one than for the tab before.

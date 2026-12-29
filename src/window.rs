@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
+use crate::{app, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store::{self, Style}, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -47,7 +47,13 @@ pub struct Inner {
     address_clamp: adw::Clamp,
     address_place: gtk::Box,
     /// Whether the window is laid out like that of Chrome, and whether the button for reloading is where that has it.
-    like_chrome: Cell<bool>,
+    style: Cell<Style>,
+    /// The buttons whose icons are not the same in all styles, with the names of these.
+    styled: [(gtk::Button, &'static str, &'static str); 2],
+    forward: gtk::Button,
+    library: gtk::Button,
+    /// Round off the page in the style of Edge.
+    corners: [gtk::Box; 4],
     reload_moved: Cell<bool>,
     menu_tab: RefCell<Option<adw::TabPage>>,
     resizing: Cell<Option<glib::SourceId>>,
@@ -102,6 +108,11 @@ fn menu(sections: &[&[(&str, &str)]]) -> gio::Menu {
     menu
 }
 
+/// Edge only has this button while there is somewhere to go.
+fn show_forward(forward: &gtk::Button) {
+    forward.set_visible(Style::of(forward) != Style::Edge || forward.is_sensitive());
+}
+
 fn menu_button() -> gtk::MenuButton {
     let main = menu(&[
         &[("_New Window", "app.new-window"), ("New _Incognito Window", "app.new-private-window"), ("Reopen Closed _Tab", "win.reopen-tab"), ("_Fullscreen", "win.fullscreen")],
@@ -135,8 +146,10 @@ impl Window {
         let (start, end) = (row(), row());
         start.add_css_class("buttons");
         end.add_css_class("buttons");
-        start.append(&button("go-previous-symbolic", "Back", "win.back"));
-        start.append(&button("go-next-symbolic", "Forward", "win.forward"));
+        let back = button("go-previous-symbolic", "Back", "win.back");
+        let forward = button("go-next-symbolic", "Forward", "win.forward");
+        start.append(&back);
+        start.append(&forward);
         let new_tab = button("tab-new-symbolic", "New Tab", "win.new-tab");
         start.append(&new_tab);
         let tab_list = TabList::new();
@@ -146,7 +159,8 @@ impl Window {
         end.append(&extensions.lists[0]);
         end.append(&downloads_buttons[0]);
         end.append(&button("view-grid-symbolic", "View Open Tabs", "win.overview"));
-        end.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
+        let library = button("globe-library-symbolic", "Bookmarks", "win.bookmarks");
+        end.append(&library);
         // The other layout has a picture in the header bar for this.
         let chip = gtk::Label::builder().label("Incognito").valign(gtk::Align::Center).visible(false).css_classes(["incognito-chip"]).build();
         end.append(&chip);
@@ -188,9 +202,22 @@ impl Window {
         find_bar.connect_entry(&find_entry);
 
         let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&tabs));
+        let page = gtk::Overlay::builder().child(&tabs).build();
+        let corners = [(gtk::Align::Start, gtk::Align::Start), (gtk::Align::End, gtk::Align::Start), (gtk::Align::Start, gtk::Align::End), (gtk::Align::End, gtk::Align::End)].map(|(x, y)| {
+            // They do not follow the direction of the text.
+            let corner = gtk::Box::builder().halign(x).valign(y).can_target(false).visible(false).css_classes(["page-corner"]).build();
+            corner.set_direction(gtk::TextDirection::Ltr);
+            corner.add_css_class(if y == gtk::Align::Start { "top" } else { "bottom" });
+            corner.add_css_class(if x == gtk::Align::Start { "left" } else { "right" });
+            page.add_overlay(&corner);
+            corner
+        });
+        toasts.set_child(Some(&page));
+        toasts.add_css_class("page-place");
         let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::RaisedBorder).bottom_bar_style(adw::ToolbarStyle::RaisedBorder).css_classes(["browser"]).build();
         let strip = TabStrip::new(&tabs);
+        let styled = [(back, "back", "go-previous-symbolic"), (forward.clone(), "forward", "go-next-symbolic")];
+        forward.connect_sensitive_notify(|forward| show_forward(forward));
         let bar_place = adw::Bin::builder().child(&bar).build();
         toolbar.add_top_bar(&strip.root);
         toolbar.add_top_bar(&header_places[0]);
@@ -235,7 +262,7 @@ impl Window {
         let this = Window(Rc::new(Inner {
             window, toasts, private, closing: Cell::new(false), tab_list, extensions, tabs, shown: Default::default(), overview, toolbar, location, find_bar, find_entry, find_case, find_count,
             sidebar, bookmarks, header, header_places, header_buttons: [start, end], bottom_buttons, restore, menu_buttons, downloads_buttons,
-            narrow: Cell::new(false), bar, bar_place, new_tab, strip, chip, address_clamp: clamp, address_place, like_chrome: Cell::new(false), reload_moved: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(), reported: Default::default(), reporting: Default::default(),
+            narrow: Cell::new(false), bar, bar_place, new_tab, strip, chip, address_clamp: clamp, address_place, style: Cell::new(Style::Gnome), styled, forward, library, corners, reload_moved: Cell::new(false), menu_tab: RefCell::new(None), resizing: Default::default(), reported: Default::default(), reporting: Default::default(),
         }));
         for on in [true, false] {
             let change = this.weakly(move |window, ()| window.set_narrow(on));
@@ -603,34 +630,52 @@ impl Window {
 
     /// Puts the tabs and buttons where the chosen layout has them. A narrow window looks the same in both.
     pub fn lay_out(&self) {
-        let chrome = store::chrome_style();
-        let narrow = self.narrow.get();
-        if self.like_chrome.replace(chrome) != chrome {
+        let (style, narrow) = (store::style(), self.narrow.get());
+        let chrome = style.is_strip();
+        let before = self.style.replace(style);
+        if before != style {
             let list = &self.tab_list.button;
-            if chrome {
+            if chrome && !before.is_strip() {
                 self.bar_place.set_child(gtk::Widget::NONE);
                 self.header_buttons[0].remove(&self.new_tab);
                 self.header_buttons[0].remove(list);
                 self.strip.fill(list, &self.bar, &self.new_tab);
-                self.window.add_css_class("chrome");
-            } else {
+                self.window.add_css_class("strip");
+            } else if !chrome {
                 self.strip.empty(list, &self.bar, &self.new_tab);
                 self.header_buttons[0].append(&self.new_tab);
                 self.header_buttons[0].append(list);
                 self.bar_place.set_child(Some(&self.bar));
-                self.window.remove_css_class("chrome");
+                self.window.remove_css_class("strip");
             }
+            if chrome {
+                self.strip.put_list(list, style == Style::Firefox);
+                self.window.add_css_class(style.name());
+            }
+            self.window.remove_css_class(before.name());
             self.chip.set_visible(chrome && self.private);
             // Chrome also shows a single tab.
             self.bar.set_autohide(!chrome);
             self.address_clamp.set_maximum_size(if chrome { 10000 } else { 860 });
             self.address_clamp.set_tightening_threshold(if chrome { 10000 } else { 560 });
             self.address_place.set_layout_manager(Some(if chrome { glib::Object::new::<tab_strip::Fill>().upcast::<gtk::LayoutManager>() } else { gtk::BoxLayout::new(gtk::Orientation::Horizontal).upcast() }));
-            self.new_tab.set_icon_name(if chrome { "list-add-symbolic" } else { "tab-new-symbolic" });
+            self.new_tab.set_icon_name(&style.icon("new-tab", if chrome { "list-add-symbolic" } else { "tab-new-symbolic" }));
+            list.set_icon_name(&style.icon("tabs", "pan-down-symbolic"));
             for button in [self.new_tab.upcast_ref::<gtk::Widget>(), list.upcast_ref()] {
                 if chrome { button.add_css_class("flat") } else { button.remove_css_class("flat") }
             }
-            self.menu_buttons[0].set_icon_name(if chrome { "view-more-symbolic" } else { "open-menu-symbolic" });
+            self.menu_buttons[0].set_icon_name(&style.icon("menu", if chrome { "view-more-symbolic" } else { "open-menu-symbolic" }));
+            for (button, name, otherwise) in &self.styled {
+                button.set_icon_name(&style.icon(name, otherwise));
+            }
+            self.library.set_icon_name(&if style == Style::Edge { style.icon("library", "") } else { "globe-library-symbolic".to_owned() });
+            self.location.set_style(style);
+            show_forward(&self.forward);
+            // The icon of websites without one is not the same.
+            self.all_tabs().iter().for_each(|tab| self.tab_changed(tab));
+        }
+        for corner in &self.corners {
+            corner.set_visible(style == Style::Edge && !narrow && !self.window.is_fullscreen());
         }
         let beside = chrome && !narrow;
         if self.reload_moved.replace(beside) != beside {
@@ -893,7 +938,7 @@ impl Window {
         page.set_loading(tab.has(engine::LOADING));
         // A tab that has shrunk to its icon needs to have one.
         let icon = tab.icon.borrow().clone().map(|icon| icon.upcast::<gio::Icon>());
-        page.set_icon(Some(&icon.unwrap_or_else(|| gio::ThemedIcon::new("globe-website-symbolic").upcast())));
+        page.set_icon(Some(&icon.unwrap_or_else(|| gio::ThemedIcon::new(if self.style.get() == Style::Edge { "globe-edge-website-symbolic" } else { "globe-website-symbolic" }).upcast())));
         let sound = if tab.has(engine::MUTED) { Some("audio-volume-muted-symbolic") } else if tab.has(engine::PLAYS_AUDIO) { Some("audio-volume-high-symbolic") } else { None };
         page.set_indicator_icon(sound.map(gio::ThemedIcon::new).as_ref());
         page.set_indicator_activatable(sound.is_some());

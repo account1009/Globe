@@ -36,46 +36,75 @@ window.incognito { --tab-color: var(--incognito); }
 window.incognito:backdrop { --tab-color: var(--incognito-inactive); }
 /* The colors of Chrome in the dark. An incognito window has its own, to tell it apart. */
 window.browser { --strip-color: var(--shade-color); }
-window.chrome:not(.narrow) .location .site-menu > button image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
-window.chrome:not(.incognito) { --tab-color: #ffffff; --strip-color: #d3e3fd; --line-color: #a8c7fa; --title-color: #474747; --shown-title-color: #1f1f1f; }
-window.chrome:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: #ffffff; box-shadow: 0 1px #e1e3e1; }
-window.chrome:not(.incognito) .tab-strip > menubutton > button { color: #041e49; background-color: #ecf3fe; }
-window.chrome:not(.incognito) .tab-strip > menubutton > button:hover { background-color: #ffffff; }
-window.chrome:not(.incognito):not(.narrow) .location { background-color: #edf2fa; box-shadow: 0 0 0 1px #a5a9af; }
-window.chrome:not(.incognito):not(.narrow) .location .linked > button, window.chrome:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome:not(.incognito):not(.narrow) .location entry { background-color: #edf2fa; }
-window.chrome:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #e1e7f1; }
-window.chrome:not(.incognito):not(.narrow) .location .site-menu > button image { background-color: #ffffff; }
-window.chrome:not(.incognito) .tab-strip tabbar tab { color: var(--title-color); }
-window.chrome:not(.incognito) .tab-strip tabbar tab:selected { color: var(--shown-title-color); }
-window.chrome:not(.incognito) .tab-strip tabbar tabbox > separator, window.chrome:not(.incognito) .tab-strip box > separator { background-color: var(--line-color); }
-window.chrome.dark:not(.incognito) { --tab-color: #3c3c3c; --strip-color: #1f2020; --line-color: #3c3c3c; --title-color: #c7c7c7; --shown-title-color: #e3e3e3; }
-window.chrome.dark:not(.incognito) .tab-strip > menubutton > button { color: inherit; background-color: #3c3c3c; }
-window.chrome.dark:not(.incognito) .tab-strip > menubutton > button:hover { background-color: #4a4a4a; }
-window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button image { background-color: #3c3c3c; }
-window.chrome.dark:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: #3c3c3c; box-shadow: 0 1px #444746; }
-window.chrome.dark:not(.incognito):not(.narrow) .location { background-color: #282828; box-shadow: 0 0 0 1px #1c1c1c; }
-window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button, window.chrome.dark:not(.incognito):not(.narrow) .location .site-menu > button, window.chrome.dark:not(.incognito):not(.narrow) .location entry { background-color: #282828; }
-window.chrome.dark:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: #333333; }
-window.chrome:not(.narrow) .location .linked > button.address { padding: 0 12px 0 3px; font-weight: normal; }
+window.strip:not(.narrow) .location .site-menu > button image { margin: 4px 0; padding: 4px; border-radius: 99px; background-color: alpha(currentColor, .1); }
+window.chrome:not(.incognito) {
+  --tab-color: #ffffff; --strip-color: #d3e3fd; --line-color: #a8c7fa; --title-color: #474747; --shown-title-color: #1f1f1f; --tab-hover: #a8c7fa;
+  --list-fg: #041e49; --list-bg: #ecf3fe; --list-hover: #ffffff; --bar-line: #e1e3e1;
+  --field-color: #edf2fa; --field-line: #a5a9af; --field-hover: #e1e7f1; --chip-color: #ffffff; --ring-color: #0b57d0; --focus-color: #ffffff;
+  --card-fg: currentColor; --card-bg: #fdfdfc; --card-line: #e0e2ec;
+  --menu-fg: currentColor; --list-color: #ffffff; --row-color: #e9e9ea; --mark-color: #0b57d0; --list-shade: rgba(0, 0, 0, .3);
+}
+window.chrome.dark:not(.incognito) {
+  --tab-color: #3c3c3c; --strip-color: #1f2020; --line-color: #3c3c3c; --title-color: #c7c7c7; --shown-title-color: #e3e3e3; --tab-hover: #004a77;
+  --list-fg: currentColor; --list-bg: #3c3c3c; --list-hover: #4a4a4a; --bar-line: #444746;
+  --field-color: #282828; --field-line: #1c1c1c; --field-hover: #333333; --chip-color: #3c3c3c; --ring-color: #a8c7fa; --focus-color: #3c3c3c;
+  --card-fg: #e3e3e3; --card-bg: #1f1f1f; --card-line: #444746;
+  --menu-fg: #e3e3e3; --list-color: #3c3c3c; --row-color: #50504f; --mark-color: #a8c7fa; --list-shade: rgba(0, 0, 0, .4);
+}
+window.edge:not(.incognito) {
+  --tab-color: #ffffff; --strip-color: #d3e3fd; --line-color: #8994a5; --title-color: #272320; --shown-title-color: #272320; --tab-hover: #edf4fe;
+  --list-fg: #474747; --list-bg: #edf4fe; --list-hover: #ffffff; --bar-line: transparent; --button-hover: #ebebeb; --page-line: #d9d9d9;
+  --field-color: #ffffff; --field-line: #d1d1d1; --field-hover: #f2f2f2; --chip-color: transparent; --ring-color: #2169eb; --focus-color: #ffffff;
+  --card-fg: #272320; --card-bg: #ffffff; --card-line: #e5e5e5;
+  --menu-fg: #272320; --list-color: #ffffff; --row-color: #f2f2f2; --mark-color: #2169eb; --list-shade: rgba(0, 0, 0, .15);
+}
+window.edge.dark:not(.incognito) {
+  --tab-color: #333333; --strip-color: #000000; --line-color: #595959; --title-color: #fafafa; --shown-title-color: #fafafa; --tab-hover: #282828;
+  --list-fg: #c7c7c7; --list-bg: #1f1f1f; --list-hover: #333333; --button-hover: #434343; --page-line: #434343;
+  --field-color: #242424; --field-line: #4c4c4c; --field-hover: #363636; --ring-color: #235ccf; --focus-color: #242424;
+  --card-fg: #fafafa; --card-bg: #1f1f1f; --card-line: #363636;
+  --menu-fg: #fafafa; --list-color: #1f1f1f; --row-color: #363636; --mark-color: #235ccf; --list-shade: rgba(0, 0, 0, .3);
+}
+window.firefox:not(.incognito) {
+  --tab-color: #fbfbfc; --strip-color: #ebebed; --line-color: transparent; --title-color: #323237; --shown-title-color: #323237; --tab-hover: #cbcbce;
+  --list-fg: #323237; --list-bg: transparent; --list-hover: #d9d9db; --bar-line: #e6e6e8; --button-hover: #e4e4e6;
+  --field-color: #eeeeef; --field-line: transparent; --field-hover: #e4e4e6; --chip-color: transparent; --ring-color: #9ac1f1; --focus-color: #ffffff;
+  --card-fg: #323237; --card-bg: #ffffff; --card-line: #cececf;
+  --menu-fg: #323237; --list-color: #ffffff; --row-color: #3584e4; --mark-color: transparent; --list-shade: rgba(0, 0, 0, .15);
+}
+window.firefox.dark:not(.incognito) {
+  --tab-color: #545458; --strip-color: #2e2e32; --title-color: #ffffff; --shown-title-color: #ffffff; --tab-hover: #515155;
+  --list-fg: #ffffff; --list-hover: #48484c; --bar-line: #5e5e62; --button-hover: #67676b;
+  --field-color: #3b3b3d; --field-hover: #505053; --ring-color: #375e90; --focus-color: #38383c;
+  --card-fg: #ffffff; --card-bg: #38383c; --card-line: #68686b;
+  --menu-fg: #ffffff; --list-color: #38383c; --row-color: #15539e; --list-shade: rgba(0, 0, 0, .3);
+}
+window.strip:not(.incognito) toolbarview.browser > .top-bar.raised { background-color: var(--tab-color); box-shadow: 0 1px var(--bar-line); }
+window.strip:not(.incognito) .tab-strip > menubutton > button { color: var(--list-fg); background-color: var(--list-bg); }
+window.strip:not(.incognito) .tab-strip > menubutton > button:hover { background-color: var(--list-hover); }
+window.strip:not(.incognito):not(.narrow) .location { background-color: var(--field-color); box-shadow: 0 0 0 1px var(--field-line); }
+window.strip:not(.incognito):not(.narrow) .location .linked > button, window.strip:not(.incognito):not(.narrow) .location .site-menu > button, window.strip:not(.incognito):not(.narrow) .location entry { background-color: var(--field-color); }
+window.strip:not(.incognito):not(.narrow) .location .linked > button:hover { background-color: var(--field-hover); }
+window.strip:not(.incognito):not(.narrow) .location .site-menu > button image { background-color: var(--chip-color); }
+window.strip:not(.incognito) .tab-strip tabbar tab { color: var(--title-color); }
+window.strip:not(.incognito) .tab-strip tabbar tab:selected { color: var(--shown-title-color); }
+window.strip:not(.incognito) .tab-strip tabbar tabbox > separator, window.strip:not(.incognito) .tab-strip box > separator { background-color: var(--line-color); }
+window.strip:not(.narrow) .location .linked > button.address { padding: 0 12px 0 3px; font-weight: normal; }
 /* With the line around it, the address is 34px high, with 6px above and below. */
-window.chrome:not(.narrow) .location .linked > button, window.chrome:not(.narrow) .location .linked > menubutton > button, window.chrome:not(.narrow) .location entry { min-height: 32px; }
-window.chrome:not(.narrow) .location { margin: 1px; }
-window.chrome:not(.narrow) .location:dir(ltr) { margin-left: 7px; }
-window.chrome:not(.narrow) .location:dir(rtl) { margin-right: 7px; }
+window.strip:not(.narrow) .location .linked > button, window.strip:not(.narrow) .location .linked > menubutton > button, window.strip:not(.narrow) .location entry { min-height: 32px; }
+window.strip:not(.narrow) .location { margin: 1px; }
+window.strip:not(.narrow) .location:dir(ltr) { margin-left: 7px; }
+window.strip:not(.narrow) .location:dir(rtl) { margin-right: 7px; }
 /* Half of the ring is outside of the entry, which cannot draw there. */
-window.chrome:not(.narrow):not(.incognito) .location.editing { box-shadow: 0 0 0 1px #0b57d0; background-color: #0b57d0; }
-window.chrome:not(.narrow):not(.incognito) .location entry:focus-within { background-color: white; outline: 1px solid #0b57d0; outline-offset: -1px; }
-window.chrome.dark:not(.narrow):not(.incognito) .location.editing { box-shadow: 0 0 0 1px #a8c7fa; background-color: #a8c7fa; }
-window.chrome.dark:not(.narrow):not(.incognito) .location entry:focus-within { background-color: #3c3c3c; outline-color: #a8c7fa; }
-window.chrome:not(.narrow) .location entry > image.left { opacity: 1; }
-window.chrome popover.tab-card label.caption { font-size: inherit; opacity: .8; }
-window.chrome:not(.incognito) popover.tab-card > contents { background-color: #fdfdfc; border-color: #e0e2ec; border-radius: 9px; }
-window.chrome.dark:not(.incognito) popover.tab-card > contents { color: #e3e3e3; background-color: #1f1f1f; border-color: #444746; }
-window.chrome popover.tab-card > contents > box { border-radius: 8px; }
+window.strip:not(.narrow):not(.incognito) .location.editing { box-shadow: 0 0 0 1px var(--ring-color); background-color: var(--ring-color); }
+window.strip:not(.narrow):not(.incognito) .location entry:focus-within { background-color: var(--focus-color); outline: 1px solid var(--ring-color); outline-offset: -1px; }
+window.strip:not(.narrow) .location entry > image.left { opacity: 1; }
+window.strip popover.tab-card label.caption { font-size: inherit; opacity: .8; }
+window.strip:not(.incognito) popover.tab-card > contents { color: var(--card-fg); background-color: var(--card-bg); border-color: var(--card-line); border-radius: 9px; }
+window.strip popover.tab-card > contents > box { border-radius: 8px; }
 /* The panel of a website. */
 popover.site-panel > contents { padding: 0 0 8px 0; border-radius: 12px; }
-window.chrome:not(.incognito) popover.site-panel > contents { background-color: #fdfdfc; border: 1px solid #e0e2ec; }
-window.chrome.dark:not(.incognito) popover.site-panel > contents { color: #e3e3e3; background-color: #1f1f1f; border: 1px solid #444746; }
+window.strip:not(.incognito) popover.site-panel > contents { color: var(--card-fg); background-color: var(--card-bg); border: 1px solid var(--card-line); }
 .site-panel .top { padding: 14px 12px 8px 20px; }
 .site-panel .site-name { font-size: 1.25em; }
 .site-panel .row { min-height: 36px; padding: 3px 20px; border-radius: 0; font-weight: normal; }
@@ -86,39 +115,36 @@ window.chrome.dark:not(.incognito) popover.site-panel > contents { color: #e3e3e
 .site-panel button.row:active { background-color: alpha(currentColor, .14); }
 .site-panel separator { margin: 8px 20px; }
 /* The list of suggestions is one piece with the entry, as wide as it is. */
-window.chrome:not(.narrow) popover.suggestions { --list-color: var(--incognito); --row-color: alpha(currentColor, .12); --mark-color: var(--accent-color); }
-window.chrome:not(.narrow):not(.incognito) popover.suggestions { --list-color: #ffffff; --row-color: #e9e9ea; --mark-color: #0b57d0; }
-window.chrome.dark:not(.narrow):not(.incognito) popover.suggestions { --list-color: #3c3c3c; --row-color: #50504f; --mark-color: #a8c7fa; color: #e3e3e3; }
-window.chrome:not(.narrow) popover.suggestions > contents { padding: 4px 0 8px 0; border: none; border-radius: 0 0 17px 17px; background-color: var(--list-color); box-shadow: 0 6px 8px -1px rgba(0, 0, 0, .3); }
-window.chrome:not(.narrow) popover.suggestions list, window.chrome:not(.narrow) popover.suggestions scrolledwindow, window.chrome:not(.narrow) popover.suggestions viewport { padding: 0; margin: 0; }
-window.chrome:not(.narrow) popover.suggestions row { min-height: 40px; padding: 0; margin: 0; border-radius: 0; }
-window.chrome:not(.narrow) popover.suggestions row:dir(ltr) { margin-right: 16px; border-radius: 0 20px 20px 0; }
-window.chrome:not(.narrow) popover.suggestions row:dir(rtl) { margin-left: 16px; border-radius: 20px 0 0 20px; }
-window.chrome:not(.narrow) popover.suggestions row:hover { background-color: alpha(currentColor, .06); }
-window.chrome:not(.narrow) popover.suggestions row:selected { background-color: var(--row-color); }
-window.chrome:not(.narrow) popover.suggestions row:selected:dir(ltr) { box-shadow: inset 4px 0 var(--mark-color); }
-window.chrome:not(.narrow) popover.suggestions row:selected:dir(rtl) { box-shadow: inset -4px 0 var(--mark-color); }
-window.chrome:not(.narrow) popover.suggestions row image:dir(ltr) { margin: 0 12px 0 10px; }
-window.chrome:not(.narrow) popover.suggestions row image:dir(rtl) { margin: 0 10px 0 12px; }
-window.chrome:not(.narrow) popover.suggestions row button { min-width: 24px; min-height: 24px; padding: 0; margin: 0 16px; opacity: 0; }
-window.chrome:not(.narrow) popover.suggestions row button image { margin: 0; }
-window.chrome:not(.narrow) popover.suggestions row:hover button, window.chrome:not(.narrow) popover.suggestions row:selected button { opacity: 1; }
-window.chrome:not(.narrow) .location.editing.listing { background-color: var(--incognito); box-shadow: 0 0 0 1px var(--incognito), 0 0 8px 1px rgba(0, 0, 0, .3); border-radius: 17px 17px 0 0; }
-window.chrome:not(.narrow) .location.listing entry:focus-within { background-color: var(--incognito); outline: none; border-radius: 17px 17px 0 0; }
-window.chrome:not(.narrow):not(.incognito) .location.editing.listing { background-color: #ffffff; box-shadow: 0 0 0 1px #ffffff, 0 0 8px 1px rgba(0, 0, 0, .3); }
-window.chrome:not(.narrow):not(.incognito) .location.listing entry:focus-within { background-color: #ffffff; }
-window.chrome.dark:not(.narrow):not(.incognito) .location.editing.listing { background-color: #3c3c3c; box-shadow: 0 0 0 1px #3c3c3c, 0 0 8px 1px rgba(0, 0, 0, .4); }
-window.chrome.dark:not(.narrow):not(.incognito) .location.listing entry:focus-within { background-color: #3c3c3c; }
+window.strip.incognito:not(.narrow) popover.suggestions { --list-color: var(--incognito); --row-color: alpha(currentColor, .12); --mark-color: var(--accent-color); }
+window.strip:not(.narrow):not(.incognito) popover.suggestions { color: var(--menu-fg); }
+window.strip:not(.narrow) popover.suggestions > contents { padding: 4px 0 8px 0; border: none; border-radius: 0 0 17px 17px; background-color: var(--list-color); box-shadow: 0 6px 8px -1px rgba(0, 0, 0, .3); }
+window.strip:not(.narrow) popover.suggestions list, window.strip:not(.narrow) popover.suggestions scrolledwindow, window.strip:not(.narrow) popover.suggestions viewport { padding: 0; margin: 0; }
+window.strip:not(.narrow) popover.suggestions row { min-height: 40px; padding: 0; margin: 0; border-radius: 0; }
+window.strip:not(.narrow) popover.suggestions row:dir(ltr) { margin-right: 16px; border-radius: 0 20px 20px 0; }
+window.strip:not(.narrow) popover.suggestions row:dir(rtl) { margin-left: 16px; border-radius: 20px 0 0 20px; }
+window.strip:not(.narrow) popover.suggestions row:hover { background-color: alpha(currentColor, .06); }
+window.strip:not(.narrow) popover.suggestions row:selected { background-color: var(--row-color); }
+window.strip:not(.narrow) popover.suggestions row:selected:dir(ltr) { box-shadow: inset 4px 0 var(--mark-color); }
+window.strip:not(.narrow) popover.suggestions row:selected:dir(rtl) { box-shadow: inset -4px 0 var(--mark-color); }
+window.strip:not(.narrow) popover.suggestions row image:dir(ltr) { margin: 0 12px 0 10px; }
+window.strip:not(.narrow) popover.suggestions row image:dir(rtl) { margin: 0 10px 0 12px; }
+window.strip:not(.narrow) popover.suggestions row button { min-width: 24px; min-height: 24px; padding: 0; margin: 0 16px; opacity: 0; }
+window.strip:not(.narrow) popover.suggestions row button image { margin: 0; }
+window.strip:not(.narrow) popover.suggestions row:hover button, window.strip:not(.narrow) popover.suggestions row:selected button { opacity: 1; }
+window.strip:not(.narrow) .location.editing.listing { background-color: var(--incognito); box-shadow: 0 0 0 1px var(--incognito), 0 0 8px 1px rgba(0, 0, 0, .3); border-radius: 17px 17px 0 0; }
+window.strip:not(.narrow) .location.listing entry:focus-within { background-color: var(--incognito); outline: none; border-radius: 17px 17px 0 0; }
+window.strip:not(.narrow):not(.incognito) .location.editing.listing { background-color: var(--list-color); box-shadow: 0 0 0 1px var(--list-color), 0 0 8px 1px var(--list-shade); }
+window.strip:not(.narrow):not(.incognito) .location.listing entry:focus-within { background-color: var(--list-color); }
 /* What is typed begins where the address does. */
-window.chrome:not(.narrow) .location entry { padding-left: 9px; padding-right: 9px; }
-window.chrome:not(.narrow) .location entry > image.left:dir(ltr) { margin-left: 0; margin-right: 12px; }
-window.chrome:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 12px; margin-right: 0; }
-window.chrome:not(.narrow) headerbar > windowhandle > box { padding: 6px 8px 3px 8px; }
-window.chrome:not(.narrow) headerbar box.buttons > button.image-button { margin-left: -2px; margin-right: -2px; }
+window.strip:not(.narrow) .location entry { padding-left: 9px; padding-right: 9px; }
+window.strip:not(.narrow) .location entry > image.left:dir(ltr) { margin-left: 0; margin-right: 12px; }
+window.strip:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 12px; margin-right: 0; }
+window.strip:not(.narrow) headerbar > windowhandle > box { padding: 6px 8px 3px 8px; }
+window.strip:not(.narrow) headerbar box.buttons > button.image-button { margin-left: -2px; margin-right: -2px; }
 .incognito-chip { padding: 3px 12px; border-radius: 99px; background-color: alpha(currentColor, .1); }
-window.chrome.incognito .top-bar.raised { background-image: none; }
-window.chrome toolbarview > .top-bar:backdrop > windowhandle { filter: none; }
-window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
+window.strip.incognito .top-bar.raised { background-image: none; }
+window.strip toolbarview > .top-bar:backdrop > windowhandle { filter: none; }
+window.strip toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
 .tab-strip { padding: 0 6px; background-color: var(--strip-color); }
 .tab-strip > windowcontrols { margin-top: 3px; margin-bottom: 3px; }
 .tab-strip > menubutton { margin: 6px 0; }
@@ -140,8 +166,7 @@ window.chrome toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
 /* The curves of the tab that is shown reach over the space next to it. */
 .tab-strip tabbar tab { min-height: 24px; margin: 0 0 6px 0; padding: 2px 4px; border-radius: 10px; box-shadow: none; }
 /* Blue is what Chrome has here, but not in an incognito window. */
-window.chrome:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { background-color: #a8c7fa; }
-window.chrome.dark:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { background-color: #004a77; }
+window.strip:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { background-color: var(--tab-hover); }
 .tab-strip tabbar tab:selected, .tab-strip tabbar tab:selected:hover, .tab-strip tabbar tab:selected:active,
 .tab-strip tabbar tabbox.single-tab tab, .tab-strip tabbar tabbox.single-tab tab:hover, .tab-strip tabbar tabbox.single-tab tab:active {
   margin: 0 -10px;
@@ -161,10 +186,129 @@ window.chrome.dark:not(.incognito) .tab-strip tabbar tab:hover:not(:selected) { 
   background-position: 0 100%, 100% 100%, 10px 0, calc(100% - 10px) 0, 22px 0, 10px 100%, calc(100% - 10px) 100%;
 }
 .tab-strip tabbar tabbox > separator { min-width: 2px; margin-top: 6px; margin-bottom: 12px; border-radius: 1px; }
-window.chrome:not(.narrow) .location .linked > *:first-child, window.chrome:not(.narrow) .location .linked > menubutton:first-child > button { border-top-left-radius: 17px; border-bottom-left-radius: 17px; }
-window.chrome:not(.narrow) .location .linked > button.address { border-top-right-radius: 17px; border-bottom-right-radius: 17px; }
-window.chrome:not(.narrow) .location, window.chrome:not(.narrow) .location entry { border-radius: 17px; }
-window.chrome:not(.narrow) .location progressbar { margin: 0 17px; }
+window.strip:not(.narrow) .location .linked > *:first-child, window.strip:not(.narrow) .location .linked > menubutton:first-child > button { border-top-left-radius: 17px; border-bottom-left-radius: 17px; }
+window.strip:not(.narrow) .location .linked > button.address { border-top-right-radius: 17px; border-bottom-right-radius: 17px; }
+window.strip:not(.narrow) .location, window.strip:not(.narrow) .location entry { border-radius: 17px; }
+window.strip:not(.narrow) .location progressbar { margin: 0 17px; }
+/* The sizes of Edge and Firefox, where they are not those of Chrome. */
+window.edge:not(.narrow) headerbar, window.firefox:not(.narrow) headerbar { min-height: 0; padding: 0; }
+window.edge:not(.narrow) headerbar > windowhandle > box, window.firefox:not(.narrow) headerbar > windowhandle > box { min-height: 0; padding: 4px 4px 4px 5px; }
+window.edge:not(.narrow) headerbar box.buttons > button.image-button, window.edge:not(.narrow) headerbar box.buttons > menubutton > button, window.firefox:not(.narrow) headerbar box.buttons > button.image-button, window.firefox:not(.narrow) headerbar box.buttons > menubutton > button { min-width: 30px; min-height: 30px; margin: 1px 0; padding: 0; }
+window.edge:not(.narrow) toolbarview > .top-bar .collapse-spacing, window.firefox:not(.narrow) toolbarview > .top-bar .collapse-spacing { padding-bottom: 0; }
+window.edge:not(.narrow) headerbar box.buttons > button.image-button, window.edge:not(.narrow) headerbar box.buttons > menubutton > button { border-radius: 5px; }
+window.edge:not(.narrow):not(.incognito) headerbar box.buttons > button:hover, window.edge:not(.narrow):not(.incognito) headerbar box.buttons > menubutton > button:hover, window.firefox:not(.narrow):not(.incognito) headerbar box.buttons > button:hover, window.firefox:not(.narrow):not(.incognito) headerbar box.buttons > menubutton > button:hover { background-color: var(--button-hover); }
+window.edge:not(.narrow) .location .linked > button, window.edge:not(.narrow) .location .linked > menubutton > button, window.edge:not(.narrow) .location entry { min-height: 30px; }
+window.firefox:not(.narrow) .location .linked > button, window.firefox:not(.narrow) .location .linked > menubutton > button, window.firefox:not(.narrow) .location entry { min-height: 32px; }
+window.edge:not(.narrow) .location:dir(ltr), window.edge:not(.narrow) .location:dir(rtl) { margin: 1px; }
+window.firefox:not(.narrow) .location, window.firefox:not(.narrow) .location:dir(ltr), window.firefox:not(.narrow) .location:dir(rtl) { margin: 0; box-shadow: none; }
+window.edge:not(.narrow) .location .site-menu > button image, window.firefox:not(.narrow) .location .site-menu > button image { margin: 0; padding: 0; background-color: transparent; }
+window.edge:not(.narrow) .location .site-menu > button, window.firefox:not(.narrow) .location .site-menu > button { min-width: 16px; padding: 0; }
+window.edge:not(.narrow) .location .site-menu:dir(ltr) > button { padding: 0 8px 0 7px; }
+window.edge:not(.narrow) .location .site-menu:dir(rtl) > button { padding: 0 7px 0 8px; }
+window.firefox:not(.narrow) .location .site-menu:dir(ltr) > button { padding: 0 11px 0 8px; }
+window.firefox:not(.narrow) .location .site-menu:dir(rtl) > button { padding: 0 8px 0 11px; }
+window.edge:not(.narrow) .location .linked > button.address, window.firefox:not(.narrow) .location .linked > button.address { padding: 0; border-radius: 0; }
+window.edge:not(.narrow) .location .linked > button.star, window.firefox:not(.narrow) .location .linked > button.star { min-width: 30px; padding: 0; border-radius: 17px; }
+.location .star.marked { color: var(--ring-color); }
+window.edge:not(.narrow) .location entry:dir(ltr) { padding-left: 7px; }
+window.edge:not(.narrow) .location entry:dir(rtl) { padding-right: 7px; }
+window.firefox:not(.narrow) .location entry:dir(ltr) { padding-left: 8px; }
+window.firefox:not(.narrow) .location entry:dir(rtl) { padding-right: 8px; }
+window.edge:not(.narrow) .location entry > image.left:dir(ltr) { margin-right: 8px; }
+window.edge:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 8px; }
+window.firefox:not(.narrow) .location entry > image.left:dir(ltr) { margin-right: 11px; }
+window.firefox:not(.narrow) .location entry > image.left:dir(rtl) { margin-left: 11px; }
+window.firefox:not(.narrow) .location.editing { box-shadow: none; }
+window.firefox:not(.narrow):not(.incognito) .location entry:focus-within { outline-width: 2px; outline-offset: -2px; }
+/* Their lists. In Firefox, the entry is in a panel with the list. */
+window.edge:not(.narrow) .location.editing.listing { border-radius: 6px 6px 0 0; }
+window.edge:not(.narrow):not(.incognito) .location.editing.listing { box-shadow: 0 0 0 1px var(--list-color), 0 -3px 0 1px var(--list-color), 0 3px 0 1px var(--list-color), 0 0 8px 2px var(--list-shade); }
+window.edge:not(.narrow) .location.listing entry:focus-within { border-radius: 6px 6px 0 0; }
+window.edge:not(.narrow) .location.listing entry:dir(ltr) { padding-left: 19px; }
+window.edge:not(.narrow) .location.listing entry:dir(rtl) { padding-right: 19px; }
+window.edge:not(.narrow) .location.listing entry > image.left:dir(ltr) { margin-right: 16px; }
+window.edge:not(.narrow) .location.listing entry > image.left:dir(rtl) { margin-left: 16px; }
+window.edge:not(.narrow) popover.suggestions > contents { padding: 4px 0 6px 0; border-radius: 0 0 6px 6px; box-shadow: 0 7px 9px -2px var(--list-shade); }
+window.edge:not(.narrow) popover.suggestions row:dir(ltr), window.edge:not(.narrow) popover.suggestions row:dir(rtl) { margin: 0; border-radius: 0; }
+window.edge:not(.narrow) popover.suggestions row:selected:dir(ltr) { box-shadow: inset 3px 0 var(--mark-color); }
+window.edge:not(.narrow) popover.suggestions row:selected:dir(rtl) { box-shadow: inset -3px 0 var(--mark-color); }
+window.edge:not(.narrow) popover.suggestions row image:dir(ltr) { margin: 0 16px 0 20px; }
+window.edge:not(.narrow) popover.suggestions row image:dir(rtl) { margin: 0 20px 0 16px; }
+window.firefox:not(.narrow):not(.incognito) .location.editing.listing { border-radius: 17px 17px 0 0; box-shadow: 0 0 6px 8px var(--list-shade), 0 0 0 8px var(--list-color); }
+window.firefox:not(.narrow).incognito .location.editing.listing { border-radius: 17px 17px 0 0; box-shadow: 0 0 6px 8px rgba(0, 0, 0, .2), 0 0 0 8px var(--incognito); }
+window.firefox:not(.narrow) .location.listing entry:focus-within, window.firefox:not(.narrow):not(.incognito) .location.listing entry:focus-within { border-radius: 17px; outline: 2px solid var(--ring-color); outline-offset: -2px; }
+window.firefox:not(.narrow).incognito .location.listing entry:focus-within { outline-color: var(--accent-color); }
+window.firefox:not(.narrow) popover.suggestions > contents { padding: 11px 8px 4px 8px; border-radius: 0 0 20px 20px; box-shadow: 0 7px 9px -2px var(--list-shade); }
+window.firefox:not(.narrow) popover.suggestions row { min-height: 36px; }
+window.firefox:not(.narrow) popover.suggestions row:dir(ltr), window.firefox:not(.narrow) popover.suggestions row:dir(rtl) { margin: 0 0 7px 0; border-radius: 18px; }
+window.firefox:not(.narrow) popover.suggestions row:selected:dir(ltr), window.firefox:not(.narrow) popover.suggestions row:selected:dir(rtl) { box-shadow: none; }
+window.firefox:not(.narrow):not(.incognito) popover.suggestions row:selected { color: white; }
+window.firefox:not(.narrow) popover.suggestions row image:dir(ltr) { margin: 0 15px 0 10px; }
+window.firefox:not(.narrow) popover.suggestions row image:dir(rtl) { margin: 0 10px 0 15px; }
+window.edge:not(.narrow) popover.suggestions row button image, window.firefox:not(.narrow) popover.suggestions row button image { margin: 0; }
+/* Their tabs. */
+window.edge .tab-strip { padding: 0 4px; font-size: .88em; }
+window.edge .tab-strip tabbar:dir(ltr) { margin-left: -11px; }
+window.edge .tab-strip tabbar:dir(rtl) { margin-right: -11px; }
+window.edge .tab-strip tab .tab-close-button:dir(ltr) { margin-right: -5px; }
+window.firefox .tab-strip tab .tab-close-button:dir(ltr) { margin-right: -3px; }
+window.edge .tab-strip tab .tab-close-button:dir(rtl) { margin-left: -5px; }
+window.firefox .tab-strip tab .tab-close-button:dir(rtl) { margin-left: -3px; }
+window.edge .tab-strip windowcontrols { border-spacing: 0; }
+window.edge .tab-strip windowcontrols > button { min-width: 32px; padding: 0; }
+window.edge .tab-strip windowcontrols > button > image { padding: 6px; background-color: transparent; }
+window.edge .tab-strip windowcontrols > button:hover > image { background-color: alpha(currentColor, .12); }
+window.edge .tab-strip > menubutton { margin: 4px 0; }
+window.edge .tab-strip > menubutton > button { min-width: 32px; min-height: 32px; }
+window.edge .tab-strip > menubutton > button image, window.edge .tab-strip box > button image, window.firefox .tab-strip box > button image { -gtk-icon-size: 16px; }
+window.edge .tab-strip box > button { min-width: 30px; min-height: 30px; margin-top: 4px; margin-bottom: 4px; border-radius: 6px; }
+window.edge .tab-strip tabbar tabbox { padding-top: 4px; min-height: 36px; }
+window.edge .tab-strip tabbar tab { margin: 0 0 3px 0; padding: 4px 4px 5px 4px; border-radius: 8px; }
+window.edge .tab-strip tabbar tab:selected, window.edge .tab-strip tabbar tab:selected:hover, window.edge .tab-strip tabbar tab:selected:active,
+window.edge .tab-strip tabbar tabbox.single-tab tab, window.edge .tab-strip tabbar tabbox.single-tab tab:hover, window.edge .tab-strip tabbar tabbox.single-tab tab:active {
+  margin: 0 -6px;
+  padding: 4px 10px 8px 10px;
+  border-radius: 0;
+  background-image:
+    radial-gradient(circle at 0 0, transparent 5.5px, var(--tab-color) 6.5px),
+    radial-gradient(circle at 100% 0, transparent 5.5px, var(--tab-color) 6.5px),
+    radial-gradient(circle at 100% 100%, var(--tab-color) 7.5px, transparent 8.5px),
+    radial-gradient(circle at 0 100%, var(--tab-color) 7.5px, transparent 8.5px),
+    image(var(--tab-color)), image(var(--tab-color)), image(var(--tab-color));
+  background-size: 6px 6px, 6px 6px, 8px 8px, 8px 8px, calc(100% - 28px) 100%, 8px calc(100% - 8px), 8px calc(100% - 8px);
+  background-position: 0 100%, 100% 100%, 6px 0, calc(100% - 6px) 0, 14px 0, 6px 100%, calc(100% - 6px) 100%;
+}
+window.edge .tab-strip tabbar tabbox > separator { min-width: 1px; margin: 6px 0 10px 1px; }
+window.edge .tab-strip box > separator { margin: 10px 0; }
+window.firefox .tab-strip { padding: 0 6px 0 0; }
+window.firefox .tab-strip:dir(rtl) { padding: 0 0 0 6px; }
+window.firefox .tab-strip tabbar:dir(ltr) { margin-left: -13px; }
+window.firefox .tab-strip tabbar:dir(rtl) { margin-right: -13px; }
+window.firefox .tab-strip box > button:dir(ltr) { margin-left: -9px; margin-right: 8px; }
+window.firefox .tab-strip box > button:dir(rtl) { margin-right: -9px; margin-left: 8px; }
+window.firefox .tab-strip > menubutton { margin: 7px 6px; }
+window.firefox .tab-strip > menubutton > button { min-width: 30px; min-height: 30px; border-radius: 99px; }
+window.firefox .tab-strip box > button { min-width: 30px; min-height: 30px; margin-top: 7px; margin-bottom: 7px; }
+window.firefox .tab-strip tabbar tabbox { padding-top: 6px; min-height: 38px; }
+window.firefox .tab-strip tabbar tab, window.firefox .tab-strip tabbar tab:selected, window.firefox .tab-strip tabbar tab:selected:hover, window.firefox .tab-strip tabbar tab:selected:active,
+window.firefox .tab-strip tabbar tabbox.single-tab tab, window.firefox .tab-strip tabbar tabbox.single-tab tab:hover, window.firefox .tab-strip tabbar tabbox.single-tab tab:active { margin: 0 -1px 6px 0; padding: 4px; border-radius: 16px; background-image: none; }
+window.firefox .tab-strip tabbar tab:selected, window.firefox .tab-strip tabbar tab:selected:hover, window.firefox .tab-strip tabbar tab:selected:active, window.firefox .tab-strip tabbar tabbox.single-tab tab { background-color: var(--tab-color); box-shadow: 0 0 1px rgba(0, 0, 0, .2), 0 1px 2px rgba(0, 0, 0, .25); }
+window.firefox .tab-strip separator { background-color: transparent; }
+/* Their cards of tabs. */
+window.edge:not(.narrow) popover.tab-card > contents { border: none; border-radius: 6px; box-shadow: 0 1px 8px rgba(0, 0, 0, .25); }
+window.edge:not(.narrow) popover.tab-card > contents > box { border-radius: 6px; }
+window.firefox:not(.narrow) popover.tab-card > contents, window.firefox:not(.narrow) popover.tab-card > contents > box { border-radius: 16px; }
+window.firefox:not(.narrow) popover.tab-card label.title { font-weight: bold; }
+window.firefox:not(.narrow) popover.tab-card picture { border-radius: 10px; box-shadow: 0 0 0 1px var(--card-line); }
+/* In Edge, the page has round corners and some space around it. */
+window.edge:not(.narrow):not(.fullscreen) toolbarview.browser { background-color: var(--tab-color); }
+window.edge:not(.narrow):not(.fullscreen) headerbar > windowhandle > box { padding-bottom: 3px; }
+window.edge:not(.narrow):not(.fullscreen) .page-place { margin: 1px 4px 4px 4px; background-color: var(--window-bg-color); box-shadow: 0 0 0 1px var(--page-line); border-radius: 6px; }
+.page-corner { min-width: 6px; min-height: 6px; }
+.page-corner.top.left { background-image: radial-gradient(circle at 100% 100%, transparent 5.5px, var(--tab-color) 6.5px); }
+.page-corner.top.right { background-image: radial-gradient(circle at 0 100%, transparent 5.5px, var(--tab-color) 6.5px); }
+.page-corner.bottom.left { background-image: radial-gradient(circle at 100% 0, transparent 5.5px, var(--tab-color) 6.5px); }
+.page-corner.bottom.right { background-image: radial-gradient(circle at 0 0, transparent 5.5px, var(--tab-color) 6.5px); }
 .link-status { padding: 4px 10px; border-radius: 0 9px 0 0; font-size: smaller; }
 button.site { padding: 18px 12px; }
 button.site.bookmark { padding: 0; }

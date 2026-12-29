@@ -119,8 +119,45 @@ pub fn text(key: &str) -> Option<String> {
     with(|store| store.settings[key].as_str().map(String::from))
 }
 /// Whether windows look like those of Chrome, which they do unless the style of GNOME was chosen.
-pub fn chrome_style() -> bool {
-    text("layout").as_deref() != Some("gnome")
+/// How windows look. Except in the style of GNOME, the tabs are at the top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Style {
+    Gnome,
+    Chrome,
+    Edge,
+    Firefox,
+}
+impl Style {
+    pub const ALL: [Style; 4] = [Style::Gnome, Style::Chrome, Style::Edge, Style::Firefox];
+    /// Its name in the settings, which is also the class of its windows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Gnome => "gnome",
+            Style::Chrome => "chrome",
+            Style::Edge => "edge",
+            Style::Firefox => "firefox",
+        }
+    }
+}
+impl Style {
+    /// Whether the tabs are at the top.
+    pub fn is_strip(self) -> bool {
+        self != Style::Gnome
+    }
+    /// The one of the window that a widget is in.
+    pub fn of(widget: &impl gtk::prelude::IsA<gtk::Widget>) -> Style {
+        use gtk::prelude::WidgetExt;
+        let root = widget.root();
+        Style::ALL.into_iter().skip(1).find(|style| root.as_ref().is_some_and(|root| root.has_css_class(style.name()))).unwrap_or(Style::Gnome)
+    }
+    /// The name of an icon, which is another one in the styles that have their own.
+    pub fn icon(self, name: &str, otherwise: &str) -> String {
+        if matches!(self, Style::Edge | Style::Firefox) { format!("globe-{}-{name}-symbolic", self.name()) } else { otherwise.to_owned() }
+    }
+}
+pub fn style() -> Style {
+    let name = text("layout");
+    Style::ALL.into_iter().find(|style| Some(style.name()) == name.as_deref()).unwrap_or(Style::Chrome)
 }
 pub fn flag(key: &str, default: bool) -> bool {
     with(|store| store.settings[key].as_bool().unwrap_or(default))

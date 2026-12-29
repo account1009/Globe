@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The preferences. Those that concern pages are passed on to the engine.
-use crate::{app, engine, ffi, relay, shortcut_editor, start_page, store, window::Window};
+use crate::{app, engine, ffi, relay, shortcut_editor, start_page, store::{self, Style}, window::Window};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{Value, json};
@@ -205,12 +205,12 @@ fn theme_row(title: &str, names: [&str; 3], key: &'static str) -> adw::ComboRow 
     row
 }
 
-/// Whether windows look like those of GNOME, or have the tabs, sizes and colors of Chrome.
+/// Whether windows look like those of GNOME, or have the tabs, sizes and colors of another browser.
 fn style_row() -> adw::ComboRow {
     let row = adw::ComboRow::builder().title("Application Style").subtitle("How tabs, the toolbar and the address look")
-        .model(&gtk::StringList::new(&["GNOME", "Chrome"])).selected(store::chrome_style() as u32).build();
+        .model(&gtk::StringList::new(&["GNOME", "Chrome", "Edge", "Firefox"])).selected(Style::ALL.iter().position(|style| *style == store::style()).unwrap_or(0) as u32).build();
     row.connect_selected_notify(|row| {
-        store::set("layout", if row.selected() == 1 { "chrome" } else { "gnome" });
+        store::set("layout", Style::ALL[row.selected() as usize].name());
         app::windows().iter().for_each(Window::lay_out);
     });
     row

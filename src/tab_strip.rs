@@ -2,13 +2,22 @@
 //! The row of tabs at the top of the window, as Chrome has it: the tabs have a certain width while there is room for that, and the
 //! button for a new one follows the last of them.
 use adw::{prelude::*, subclass::prelude::*};
+use crate::store::Style;
 use gtk::glib;
 
 /// How wide tabs are while there is room.
-const TAB: i32 = 236;
+fn tab_width(style: Style) -> i32 {
+    match style {
+        Style::Edge => 237,
+        Style::Firefox => 222,
+        _ => 236,
+    }
+}
 const PINNED: i32 = 40;
 /// The space at both ends, for the curves of the first and the last tab.
 const ENDS: i32 = 20;
+/// Firefox leaves some space on both sides of the address: this part of what there is, up to a limit.
+const GAP: (f64, i32) = (0.097, 115);
 
 mod imp {
     use super::*;
@@ -47,7 +56,8 @@ mod imp {
             bar.size_allocate(&place(0, bar_width), -1);
             button.size_allocate(&place(bar_width, button_width), -1);
             if let Some(line) = line {
-                line.size_allocate(&place(bar_width - ENDS / 2 + 2, 2), -1);
+                let line_place = if Style::of(row) == Style::Edge { place(bar_width - ENDS / 2, 1) } else { place(bar_width - ENDS / 2 + 2, 2) };
+                line.size_allocate(&line_place, -1);
             }
         }
     }
@@ -69,7 +79,8 @@ mod imp {
         }
         fn allocate(&self, widget: &gtk::Widget, width: i32, height: i32, baseline: i32) {
             if let Some(child) = widget.first_child() {
-                child.allocate(width, height, baseline, None);
+                let gap = if Style::of(widget) == Style::Firefox { ((width as f64 * GAP.0) as i32).min(GAP.1) } else { 0 };
+                child.size_allocate(&gtk::Allocation::new(gap, 0, width - 2 * gap, height), baseline);
             }
         }
     }
@@ -77,7 +88,7 @@ mod imp {
     /// The width of all tabs.
     fn wanted(row: &gtk::Widget) -> i32 {
         let Some(view) = row.first_child().and_downcast::<adw::TabBar>().and_then(|bar| bar.view()) else { return 0 };
-        (view.n_pages() - view.n_pinned_pages()) * TAB + view.n_pinned_pages() * PINNED + ENDS
+        (view.n_pages() - view.n_pinned_pages()) * tab_width(Style::of(row)) + view.n_pinned_pages() * PINNED + ENDS
     }
 }
 
@@ -132,6 +143,10 @@ impl TabStrip {
         self.tabs.append(bar);
         self.tabs.append(&self.line);
         self.tabs.append(new_tab);
+    }
+    /// Puts the button for the list of tabs before the tabs or after them.
+    pub fn put_list(&self, list: &impl IsA<gtk::Widget>, end: bool) {
+        self.root.reorder_child_after(list, Some(if end { self.tabs.upcast_ref::<gtk::Widget>() } else { self.controls[0].upcast_ref() }));
     }
     pub fn empty(&self, list: &impl IsA<gtk::Widget>, bar: &adw::TabBar, new_tab: &gtk::Button) {
         self.root.remove(list);

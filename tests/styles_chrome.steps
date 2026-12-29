@@ -1,0 +1,91 @@
+# The styles one after another while the window is open, with a pinned tab and after the first tab was moved.
+wait 4.5
+key ctrl+t
+wait .6
+key ctrl+t
+wait .6
+key alt+1
+wait .4
+key ctrl+shift+Page_Down
+wait .6
+click 150 20 273
+wait .6
+click 217 82
+wait 1
+shot chrome
+key ctrl+comma
+wait 1.2
+click 600 168
+wait .6
+click 830 284
+wait 1
+key Escape
+wait 1
+shot edge
+key ctrl+t
+wait 1
+key ctrl+l
+text sec
+wait 1
+shot edge_list
+key Escape
+key Escape
+wait .4
+key ctrl+comma
+wait 1.2
+click 600 168
+wait .6
+click 830 320
+wait 1
+key Escape
+wait 1
+shot firefox
+key ctrl+t
+wait 1
+key ctrl+shift+n
+wait 2
+key ctrl+l
+text sec
+wait 1
+shot firefox_incognito
+key ctrl+w
+wait 1
+key F11
+wait 1.5
+move 600 2
+wait 1
+shot fullscreen
+key F11
+wait 1
+key ctrl+comma
+wait 1.2
+click 600 168
+wait .6
+click 830 284
+wait 1
+key Escape
+wait 1
+key ctrl+shift+n
+wait 2
+shot edge_incognito
+key ctrl+w
+wait 1
+shot edge_again
+key ctrl+comma
+wait 1.2
+click 600 168
+wait .6
+click 830 212
+wait 1
+key Escape
+wait 1
+shot gnome
+key ctrl+comma
+wait 1.2
+click 600 168
+wait .6
+click 830 248
+wait 1
+key Escape
+wait 1
+shot chrome_again
