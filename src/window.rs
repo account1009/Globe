@@ -392,12 +392,14 @@ impl Window {
         });
         add("tab-pin", |w| if let Some(page) = menu_page(w) { w.tabs.set_page_pinned(&page, !page.is_pinned()) });
         add("tab-close-others", |w| if let Some(page) = menu_page(w) { w.tabs.close_other_pages(&page) });
+        add("tab-close-after", |w| if let Some(page) = menu_page(w) { w.tabs.close_pages_after(&page) });
         add("tab-close", |w| if let Some(page) = menu_page(w) { w.tabs.close_page(&page) });
     }
 
     fn connect_tabs(&self) {
         let menu = gio::Menu::new();
-        for entries in [&[("_Duplicate", "win.tab-duplicate"), ("_Pin or Unpin", "win.tab-pin")], &[("Close _Other Tabs", "win.tab-close-others"), ("_Close", "win.tab-close")]] {
+        let after = if gtk::Widget::default_direction() == gtk::TextDirection::Rtl { "Close Tabs to the _Left" } else { "Close Tabs to the _Right" };
+        for entries in [&[("_Duplicate", "win.tab-duplicate"), ("_Pin or Unpin", "win.tab-pin")][..], &[("Close _Other Tabs", "win.tab-close-others"), (after, "win.tab-close-after"), ("_Close", "win.tab-close")]] {
             let section = gio::Menu::new();
             for (label, action) in entries {
                 section.append(Some(label), Some(action));
@@ -405,7 +407,16 @@ impl Window {
             menu.append_section(None, &section);
         }
         self.tabs.set_menu_model(Some(&menu));
-        let set_menu = self.weakly(|window, page: Option<adw::TabPage>| { window.menu_tab.replace(page); });
+        let set_menu = self.weakly(|window, page: Option<adw::TabPage>| {
+            if let Some(page) = &page {
+                for (name, on) in [("tab-close-others", window.tabs.n_pages() > 1), ("tab-close-after", window.tabs.page_position(page) + 1 < window.tabs.n_pages())] {
+                    if let Some(action) = window.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                        action.set_enabled(on);
+                    }
+                }
+            }
+            window.menu_tab.replace(page);
+        });
         self.tabs.connect_setup_menu(move |_, page| set_menu(page.cloned()));
 
         let selected = self.weakly(|window, ()| window.selection_changed());

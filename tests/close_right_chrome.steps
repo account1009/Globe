@@ -1,0 +1,30 @@
+# The menu of a tab closes those to the right of it, which the last one has none of.
+wait 4
+key ctrl+t
+wait .6
+key ctrl+l
+text http://127.0.0.1:PORT/second.html
+key Return
+wait 1.5
+key ctrl+t
+wait .6
+key ctrl+l
+text http://127.0.0.1:PORT/theme.html
+key Return
+wait 1.5
+key ctrl+t
+wait 1
+click 850 20 273
+wait 1
+shot last
+key Escape
+wait .6
+click 390 20 273
+wait 1
+shot menu
+key r
+wait 1.5
+shot closed
+key ctrl+shift+t
+wait 1.5
+shot reopened
