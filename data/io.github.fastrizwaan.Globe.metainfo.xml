@@ -89,6 +89,16 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.0" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Hold a finger on a page to select text and copy it, or to open the menu of a link, a picture or a text field</li>
+          <li>Swipe with two fingers on a touchpad to go back or forward. Preferences can turn this off</li>
+          <li>On phones and tablets, the keyboard on the screen opens for text fields in pages, for the address, and for the search in history and bookmarks</li>
+          <li>All four corners of the window are round</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-29">
       <description>
         <ul>
