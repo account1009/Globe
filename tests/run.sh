@@ -10,7 +10,9 @@ for steps; do
   sed "s/PORT/$port/g" "$steps" > "$out/$n.now"
   rm -rf "$out/$n/data"
   # Most scenarios click where the GNOME style has things. STYLE=chrome runs them in the default style, to look at.
-  case ${STYLE:-$n} in *chrome*|*unique*) ;; *) mkdir -p "$out/$n/data"; echo '{"layout": "gnome"}' > "$out/$n/data/settings.json";; esac
+  # What they type must not go to a search engine.
+  case ${STYLE:-$n} in *chrome*|*unique*) layout=chrome;; *) layout=gnome;; esac
+  mkdir -p "$out/$n/data"; echo "{\"layout\": \"$layout\", \"search-suggestions\": ${SUGGESTIONS:-false}}" > "$out/$n/data/settings.json"
   (python3 "$here/server.py" $port > "$out/$n.log" & server=$!
    timeout 170 python3 "$here/desktop.py" "$out/$n" "$out/$n.now" $url > "$out/$n.out" 2>&1; kill $server) &
 done; wait

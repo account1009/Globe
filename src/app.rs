@@ -511,7 +511,8 @@ fn handle(event: Event) {
         Kind::ExtensionNotice => return extensions::notice(event.text(), event.s2.as_deref().unwrap_or("")),
         Kind::ChooseExtension => return extensions::choose_file(),
         Kind::WindowRequest => return extensions::window_request(event),
-        Kind::SearchSuggestions | Kind::Unknown => return,
+        Kind::SearchSuggestions => return windows().iter().for_each(|window| window.location.answered(event.id, event.text())),
+        Kind::Unknown => return,
         _ => {}
     }
     // A tab can close while events for it are still on their way.

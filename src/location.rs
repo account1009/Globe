@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The address bar in the middle of the header bar. It shows the site between the site menu and the reload button, and
 //! turns into a text entry with suggestions below it once it is clicked.
-use crate::{app, engine, shortcuts, site_panel::SitePanel, store, tab::Tab};
+use crate::{app, engine, shortcuts, site_panel::SitePanel, start_page, store, tab::Tab};
 use gtk::{gdk, gio, glib, pango, prelude::*};
-use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
+use std::{cell::{Cell, RefCell}, collections::HashMap, ops::Range, rc::Rc, time::Duration};
 
 const PLACEHOLDER: &str = "Search for websites, bookmarks, and open tabs";
 
@@ -17,7 +17,27 @@ struct Suggestion {
     target: Target,
     /// What the entry shows while the suggestion is selected.
     text: String,
+    /// That of the website, if it has one.
+    icon: Option<gdk::Paintable>,
+    /// Whether it came from the search engine.
+    web: bool,
 }
+/// What a row of the list says.
+struct Row<'a> {
+    icon: gtk::Image,
+    title: &'a str,
+    detail: &'a str,
+    /// Whether the detail is an address.
+    link: bool,
+    /// The parts that are bold in the layout of Chrome.
+    bold: Vec<Range<usize>>,
+    /// The page of the history that a button takes away.
+    page: Option<&'a str>,
+}
+
+thread_local!(static LAST_QUESTION: Cell<u64> = const { Cell::new(0) });
+/// How long nothing is typed before the search engine is asked.
+const PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Inner {
     pub root: gtk::Stack,
@@ -38,7 +58,17 @@ pub struct Inner {
     entry: gtk::Entry,
     popover: gtk::Popover,
     list: gtk::ListBox,
+    scroller: gtk::ScrolledWindow,
+    /// The first one is what Enter does.
     suggestions: RefCell<Vec<Suggestion>>,
+    /// Whether the first one may complete what was typed.
+    completing: Cell<bool>,
+    /// What the search engine suggested last, and where that goes in the list.
+    web: RefCell<Vec<String>>,
+    web_at: Cell<usize>,
+    /// The question to the search engine that is waited for.
+    question: Cell<u64>,
+    asking: RefCell<Option<glib::SourceId>>,
     full_url: RefCell<String>,
     /// What the user typed, without the completion that may follow it in the entry.
     typed: RefCell<String>,
@@ -111,6 +141,72 @@ fn without_scheme(url: &str) -> &str {
     url.split_once("://").map_or(url, |(_, rest)| rest).trim_start_matches("www.")
 }
 
+/// The site that was visited most among those whose name starts with the typed text, and its address. Without
+/// `complete`, only the one with exactly that name.
+fn visited_site(typed: &str, complete: bool) -> Option<(String, String)> {
+    if typed.is_empty() || typed.contains(|c: char| c.is_whitespace() || c == '/') {
+        return None;
+    }
+    let start = typed.to_lowercase();
+    let mut sites: HashMap<String, (i64, bool, String)> = HashMap::new();
+    for (page, visits) in store::pages_of_sites(&start) {
+        let Some((scheme @ ("http" | "https"), rest)) = page.url.split_once("://") else { continue };
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let url = format!("{scheme}://{host}/");
+        let shown = if host.contains("xn--") { engine::url_for_display(&url) } else { host.to_owned() };
+        let shown = shown.split_once("://").map_or(shown.as_str(), |(_, rest)| rest).trim_end_matches('/');
+        let shown = if start.starts_with("www.") { shown } else { shown.trim_start_matches("www.") };
+        if host.contains('@') || !shown.starts_with(&start) || (!complete && shown != start) {
+            continue;
+        }
+        let secure = scheme == "https";
+        let site = sites.entry(shown.to_owned()).or_insert_with(|| (0, secure, url.clone()));
+        site.0 += visits;
+        if secure && !site.1 {
+            (site.1, site.2) = (true, url);
+        }
+    }
+    let (site, (_, _, url)) = sites.into_iter().max_by(|(a, x), (b, y)| (x.0, b.len(), b).cmp(&(y.0, a.len(), a)))?;
+    Some((format!("{typed}{}", &site[start.len()..]), url))
+}
+
+/// Where the words are in a text, whatever their case.
+fn matches(text: &str, words: &str) -> Vec<Range<usize>> {
+    let words: Vec<Vec<char>> = words.split_whitespace().map(|word| word.to_lowercase().chars().collect()).collect();
+    // Letters can have another length in lower case, so each keeps its place.
+    let letters: Vec<(usize, usize, char)> = text.char_indices().flat_map(|(at, letter)| letter.to_lowercase().map(move |lower| (at, at + letter.len_utf8(), lower))).collect();
+    let mut found = Vec::new();
+    for word in &words {
+        let mut at = 0;
+        while at + word.len() <= letters.len() {
+            if letters[at..at + word.len()].iter().map(|letter| letter.2).eq(word.iter().copied()) {
+                found.push(letters[at].0..letters[at + word.len() - 1].1);
+                at += word.len();
+            } else {
+                at += 1;
+            }
+        }
+    }
+    found
+}
+
+/// Reads the answer of a search engine: a list with the text that was asked for, and the list of suggestions.
+fn web_suggestions(answer: &str, typed: &str) -> Vec<String> {
+    let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
+    let mut found: Vec<String> = Vec::new();
+    for text in answer[1].as_array().into_iter().flatten().filter_map(|text| text.as_str()) {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let known = |other: &str| other.to_lowercase() == text.to_lowercase();
+        // Addresses among them would look like searches.
+        let fits = !text.is_empty() && text.len() <= 200 && !text.contains(char::is_control) && !text.contains("://");
+        if fits && !known(typed) && !found.iter().any(|other| known(other)) {
+            found.push(text);
+        }
+    }
+    found.truncate(5);
+    found
+}
+
 impl Location {
     pub fn new(private: bool) -> Self {
         let address = gtk::Label::builder().ellipsize(pango::EllipsizeMode::End).build();
@@ -140,8 +236,8 @@ impl Location {
         root.add_named(&display, Some("display"));
         root.add_named(&entry, Some("edit"));
         let this = Location(Rc::new(Inner {
-            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, site_popover, site_panel: SitePanel::new(), zoom, reload, row, whole: Default::default(), progress, entry, popover, list, private,
-            suggestions: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
+            root, address, site_menu, site_menu_for: Default::default(), site_menu_button, site_popover, site_panel: SitePanel::new(), zoom, reload, row, whole: Default::default(), progress, entry, popover, list, scroller, private,
+            suggestions: Default::default(), completing: Default::default(), web: Default::default(), web_at: Default::default(), question: Default::default(), asking: Default::default(), full_url: Default::default(), typed: Default::default(), editing: Default::default(),
             updating: Default::default(), pulse: Default::default(), submit: Default::default(), cancel: Default::default(),
         }));
         let weak = Rc::downgrade(&this.0);
@@ -185,15 +281,18 @@ impl Location {
             if inside { this.popover.popdown() } else { this.leave() }
         } });
         self.entry.add_controller(focus);
+        self.popover.connect_visible_notify({ let root = self.root.downgrade(); move |popover| if let Some(root) = root.upgrade() {
+            if popover.is_visible() { root.add_css_class("listing") } else { root.remove_css_class("listing") }
+        } });
         self.entry.connect_changed({ let get = get.clone(); move |entry| {
             let clear = (!entry.text().is_empty()).then_some("edit-clear-symbolic");
             entry.set_icon_from_icon_name(gtk::EntryIconPosition::Secondary, clear);
             entry.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, clear.map(|_| "Clear"));
             let Some(this) = get() else { return };
-            this.show_target();
             if this.editing.get() && !this.updating.get() {
                 this.was_typed();
             }
+            this.show_target();
         } });
         self.entry.connect_icon_press(|entry, position| if position == gtk::EntryIconPosition::Secondary {
             entry.set_text("");
@@ -259,6 +358,11 @@ impl Location {
 
     /// Shows whether what is in the entry is an address, or else with what it is searched.
     fn show_target(&self) {
+        let selected = self.list.selected_row().map(|row| row.index() as usize);
+        let icon = selected.and_then(|index| self.suggestions.borrow().get(index)?.icon.clone()).filter(|_| self.whole.get());
+        if icon.is_some() {
+            return self.entry.set_icon_from_paintable(gtk::EntryIconPosition::Primary, icon.as_ref());
+        }
         let text = self.entry.text();
         let icon = self.whole.get().then(|| match engine::url_from_input(&text) {
             Some(_) if !text.trim().is_empty() => "globe-website-symbolic".to_owned(),
@@ -297,6 +401,9 @@ impl Location {
 
     pub fn leave(&self) {
         self.popover.popdown();
+        self.stop_asking();
+        self.web.take();
+        self.suggestions.take();
         if self.editing.replace(false) {
             self.root.set_visible_child_name("display");
             self.root.remove_css_class("editing");
@@ -411,82 +518,242 @@ impl Location {
     fn was_typed(&self) {
         let text = self.entry.text().to_string();
         let before = self.typed.replace(text.clone());
-        self.suggest(text.trim());
         // Only what is typed is completed. After deleting, the same letters would come back.
-        if text.chars().count() > before.chars().count() && self.entry.position() as usize == text.chars().count() {
-            self.complete(&text);
-        }
-    }
-
-    /// Adds the rest of the site's name if all suggestions agree on it, selected so that typing on replaces it.
-    fn complete(&self, typed: &str) {
-        if typed.contains(|c: char| c.is_whitespace() || c == '/') {
-            return;
-        }
-        let mut common: Option<String> = None;
-        for suggestion in self.suggestions.borrow().iter() {
-            let site = without_scheme(&suggestion.text).split('/').next().unwrap_or_default();
-            // Searches show the typed text itself.
-            if suggestion.text == typed || !site.starts_with(typed) {
-                continue;
-            }
-            common = Some(match common {
-                None => site.to_owned(),
-                Some(other) => other.chars().zip(site.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect(),
-            });
-        }
-        let Some(site) = common.filter(|site| site.len() > typed.len()) else { return };
+        self.completing.set(text.chars().count() > before.chars().count() && self.entry.position() as usize == text.chars().count());
+        self.suggest();
+        self.ask(text.trim());
         let weak = Rc::downgrade(&self.0);
-        let typed = typed.to_owned();
         // The entry is still handling the key that brought us here.
         glib::idle_add_local_full(glib::Priority::HIGH, move || {
-            if let Some(this) = weak.upgrade().map(Location) && this.editing.get() && this.entry.text() == typed {
-                this.set_text(&site);
-                this.entry.select_region(typed.chars().count() as i32, -1);
+            if let Some(this) = weak.upgrade().map(Location) && this.editing.get() && this.entry.text() == text && this.list.selected_row().is_some_and(|row| row.index() == 0) {
+                this.show_selected();
             }
             glib::ControlFlow::Break
         });
     }
 
-    fn suggest(&self, text: &str) {
+    /// Puts what the selected suggestion stands for in the entry. What completes the typed text is selected, so that
+    /// typing on replaces it.
+    fn show_selected(&self) {
+        let index = self.list.selected_row().map_or(0, |row| row.index());
+        let Some(text) = self.suggestions.borrow().get(index as usize).map(|suggestion| suggestion.text.clone()) else { return };
+        let typed = self.typed.borrow().chars().count();
+        if self.entry.text() != text {
+            self.set_text(&text);
+            if index == 0 && text.chars().count() > typed {
+                self.entry.select_region(typed as i32, -1);
+            }
+        }
+        self.show_target();
+    }
+
+    /// Lists what the typed text can mean, with what Enter does on top.
+    fn suggest(&self) {
         self.list.remove_all();
         self.suggestions.borrow_mut().clear();
+        let typed = self.typed.borrow().clone();
+        let text = typed.trim();
         if text.is_empty() {
             return self.popover.popdown();
+        }
+        let address = engine::url_from_input(text);
+        let site = visited_site(&typed, self.completing.get()).filter(|(site, _)| address.is_none() || site.len() > typed.len());
+        let first = match (site, address) {
+            (Some((text, url)), _) => Some((text, url)),
+            (None, Some(url)) => Some((typed.clone(), url)),
+            (None, None) => None,
+        };
+        match &first {
+            Some((text, url)) => self.add_page(url, &store::title(url).unwrap_or_default(), Some(text.clone())),
+            None => self.add_search(None, store::search_engine(), text, false),
         }
         for tab in app::matching_tabs(text, self.private, &self.root).into_iter().take(3) {
             let address = engine::url_for_display(&tab.url.borrow());
             let icon = tab.icon.borrow().as_ref().map_or_else(|| gtk::Image::from_icon_name("tab-new-symbolic"), |icon| gtk::Image::from_paintable(Some(icon)));
-            self.add(icon, &tab.display_title(), &format!("Switch to Tab — {address}"), address.clone(), Target::Tab(tab));
+            let title = tab.display_title();
+            let row = Row { icon, title: &title, detail: &format!("Switch to Tab — {address}"), link: true, bold: matches(&title, text), page: None };
+            self.add(None, row, Target::Tab(tab), address.clone(), false);
         }
-        for page in store::suggest(text, 7) {
-            let icon = if store::is_bookmarked(&page.url) { "starred-symbolic" } else { "globe-website-symbolic" };
-            let address = engine::url_for_display(&page.url);
-            let title = if page.title.is_empty() { &address } else { &page.title };
-            self.add(gtk::Image::from_icon_name(icon), title, &address, address.clone(), Target::Url(page.url.clone()));
+        let same = |url: &str| first.as_ref().is_some_and(|(_, first)| first.trim_end_matches('/') == url.trim_end_matches('/'));
+        for page in store::suggest(text, 6).into_iter().filter(|page| !same(&page.url)).take(5) {
+            self.add_page(&page.url, &page.title, None);
         }
-        // The search engines come last, the one that is used otherwise in front of the others.
-        let current = store::search_engine();
-        let others = store::SEARCH_ENGINES.iter().filter(|engine| engine.name != current.name);
-        for engine in std::iter::once(current).chain(others).take(3) {
-            let url = engine.search(text);
-            self.add(gtk::Image::from_icon_name("system-search-symbolic"), engine.name, &format!("Search for “{text}”"), text.to_owned(), Target::Url(url));
+        if first.is_some() {
+            self.add_search(None, store::search_engine(), text, false);
         }
-        self.popover.set_size_request(self.entry.width(), -1);
+        self.web_at.set(self.suggestions.borrow().len());
+        // Until there is an answer for this text, those for the one before are good if they fit.
+        let lower = text.to_lowercase();
+        self.web.borrow_mut().retain(|other| other.to_lowercase().starts_with(&lower));
+        self.add_web();
+        if !self.whole.get() {
+            let current = store::search_engine().name;
+            for engine in store::SEARCH_ENGINES.iter().filter(|engine| engine.name != current).take(2) {
+                self.add_search(None, engine, text, false);
+            }
+        }
+        self.list.select_row(self.list.row_at_index(0).as_ref());
+        self.scroller.vadjustment().set_value(0.0);
+        let width = self.root.width();
+        self.scroller.set_size_request(if self.whole.get() { width + 2 } else { -1 }, -1);
+        self.popover.set_size_request(if self.whole.get() { -1 } else { self.entry.width() }, -1);
         self.popover.popup();
         // The entry does not lay the list out again when its length changes.
         self.popover.present();
     }
 
-    fn add(&self, icon: gtk::Image, title: &str, detail: &str, text: String, target: Target) {
-        let label = |text: &str, classes: &[&str]| gtk::Label::builder().label(text).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).css_classes(classes.to_vec()).build();
-        let grid = gtk::Grid::builder().column_spacing(6).row_spacing(3).build();
-        icon.set_pixel_size(16);
-        grid.attach(&icon, 0, 0, 1, 1);
-        grid.attach(&label(title, &[]), 1, 0, 1, 1);
-        grid.attach(&label(detail, &["dim-label", "caption"]), 1, 1, 1, 1);
-        self.list.append(&grid);
-        self.suggestions.borrow_mut().push(Suggestion { target, text });
+    fn add_page(&self, url: &str, title: &str, text: Option<String>) {
+        let typed = self.typed.borrow().trim().to_owned();
+        let address = engine::url_for_display(url);
+        let bookmarked = store::is_bookmarked(url);
+        let icon = if bookmarked && !self.whole.get() { gtk::Image::from_icon_name("starred-symbolic") } else { start_page::icon(url, 16) };
+        let detail = if self.whole.get() { without_scheme(&address).trim_end_matches('/') } else { &address };
+        let title = if title.is_empty() { detail } else { title };
+        let page = (!bookmarked && store::title(url).is_some()).then_some(url);
+        let row = Row { icon, title, detail, link: true, bold: matches(title, &typed), page };
+        self.add(None, row, Target::Url(url.to_owned()), text.unwrap_or_else(|| address.clone()), false);
+    }
+
+    fn add_search(&self, at: Option<usize>, engine: &store::SearchEngine, text: &str, web: bool) {
+        let icon = gtk::Image::from_icon_name("system-search-symbolic");
+        let typed = self.typed.borrow().trim().to_lowercase();
+        // What the search engine adds is what tells its suggestions apart.
+        let bold = if web && text.to_lowercase().starts_with(&typed) && text.is_char_boundary(typed.len()) { vec![typed.len()..text.len()] } else { Vec::new() };
+        let detail = if web && self.whole.get() { String::new() } else { format!("{} Search", engine.name) };
+        let row = Row { icon, title: text, detail: &detail, link: false, bold, page: None };
+        let shown = if at.is_none() && self.suggestions.borrow().is_empty() { self.typed.borrow().clone() } else { text.to_owned() };
+        self.add(at, row, Target::Url(engine.search(text)), shown, web);
+    }
+
+    fn add_web(&self) {
+        for (index, text) in self.web.borrow().iter().enumerate() {
+            self.add_search(Some(self.web_at.get() + index), store::search_engine(), text, true);
+        }
+    }
+
+    fn add(&self, at: Option<usize>, row: Row, target: Target, text: String, web: bool) {
+        let label = |text: &str, classes: &[&str]| gtk::Label::builder().label(text).xalign(0.0).hexpand(true).single_line_mode(true).ellipsize(pango::EllipsizeMode::End).css_classes(classes.to_vec()).build();
+        row.icon.set_pixel_size(16);
+        let icon = row.icon.paintable();
+        let grid = gtk::Grid::builder().column_spacing(if self.whole.get() { 0 } else { 6 }).row_spacing(3).valign(gtk::Align::Center).build();
+        grid.attach(&row.icon, 0, 0, 1, 1);
+        if self.whole.get() {
+            let line = match (row.detail, row.title) {
+                ("", title) => title.to_owned(),
+                (detail, title) if detail == title => title.to_owned(),
+                (detail, title) => format!("{title} - {detail}"),
+            };
+            let both = line.len() > row.title.len();
+            let words = label(&line, &[]);
+            words.set_attributes(Some(&self.attributes(&row, &line, both)));
+            grid.attach(&words, 1, 0, 1, 1);
+        } else {
+            grid.attach(&label(row.title, &[]), 1, 0, 1, 1);
+            grid.attach(&label(row.detail, &["dim-label", "caption"]), 1, 1, 1, 1);
+        }
+        if let Some(url) = row.page.filter(|_| self.whole.get()) {
+            let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text("Remove From History").valign(gtk::Align::Center).focus_on_click(false).can_focus(false).css_classes(["flat", "circular"]).build();
+            let (weak, url) = (Rc::downgrade(&self.0), url.to_owned());
+            remove.connect_clicked(move |_| {
+                let (weak, url) = (weak.clone(), url.clone());
+                // The button goes with its row.
+                glib::idle_add_local_once(move || if let Some(this) = weak.upgrade().map(Location) { this.forget(&url) });
+            });
+            grid.attach(&remove, 2, 0, 1, 1);
+        }
+        let mut suggestions = self.suggestions.borrow_mut();
+        let at = at.unwrap_or(suggestions.len());
+        self.list.insert(&grid, at as i32);
+        suggestions.insert(at, Suggestion { target, text, icon, web });
+    }
+
+    /// The colors of a line in the list as in Chrome: the title, and the address in blue.
+    fn attributes(&self, row: &Row, line: &str, both: bool) -> pango::AttrList {
+        let attributes = pango::AttrList::new();
+        let add = |mut attribute: pango::Attribute, range: Range<usize>| {
+            attribute.set_start_index(range.start as u32);
+            attribute.set_end_index(range.end as u32);
+            attributes.insert(attribute);
+        };
+        let start = if both { line.len() - row.detail.len() } else { 0 };
+        if both {
+            add(pango::AttrInt::new_foreground_alpha(u16::MAX / 100 * 65).upcast(), row.title.len()..if row.link { start } else { line.len() });
+        }
+        if row.link && (both || row.title == row.detail) {
+            let (red, green, blue) = if adw::StyleManager::default().is_dark() { (0xa8, 0xc7, 0xfa) } else { (0x0b, 0x57, 0xd0) };
+            add(pango::AttrColor::new_foreground(red * 257, green * 257, blue * 257).upcast(), start..line.len());
+        }
+        for range in &row.bold {
+            add(pango::AttrInt::new_weight(pango::Weight::Bold).upcast(), range.clone());
+        }
+        if both && row.link {
+            for range in matches(row.detail, self.typed.borrow().trim()) {
+                add(pango::AttrInt::new_weight(pango::Weight::Bold).upcast(), start + range.start..start + range.end);
+            }
+        }
+        attributes
+    }
+
+    /// Takes a page out of the history and out of the list.
+    fn forget(&self, url: &str) {
+        app::forget_page(url);
+        if !self.editing.get() {
+            return;
+        }
+        let first = self.suggestions.borrow().first().is_some_and(|first| matches!(&first.target, Target::Url(other) if other == url));
+        if first {
+            self.completing.set(false);
+        }
+        self.suggest();
+        self.show_selected();
+    }
+
+    /// Asks the search engine what others search for, unless the text is none of its business.
+    fn ask(&self, text: &str) {
+        self.stop_asking();
+        let wanted = !self.private && store::flag("search-suggestions", true) && store::search_engine().suggests;
+        if !wanted || text.is_empty() || text.len() > 200 || text.contains("://") || text.contains('@') || engine::url_from_input(text).is_some() {
+            return;
+        }
+        let (weak, text) = (Rc::downgrade(&self.0), text.to_owned());
+        self.asking.replace(Some(glib::timeout_add_local_once(PAUSE, move || if let Some(this) = weak.upgrade().map(Location) {
+            this.asking.take();
+            let question = LAST_QUESTION.get() + 1;
+            LAST_QUESTION.set(question);
+            this.question.set(question);
+            engine::fetch_suggestions(question, store::search_engine().name, &text);
+        })));
+    }
+    fn stop_asking(&self) {
+        self.question.set(0);
+        if let Some(source) = self.asking.take() {
+            source.remove();
+        }
+    }
+
+    /// Takes the answer of the search engine. What Enter does stays as it is.
+    pub fn answered(&self, question: u64, answer: &str) {
+        if self.question.get() != question || !self.editing.get() {
+            return;
+        }
+        self.question.set(0);
+        let selected = self.list.selected_row().map_or(0, |row| row.index() as usize);
+        if self.suggestions.borrow().get(selected).is_none_or(|suggestion| suggestion.web) {
+            return;
+        }
+        let at = self.web_at.get();
+        while self.suggestions.borrow().get(at).is_some_and(|suggestion| suggestion.web) {
+            self.suggestions.borrow_mut().remove(at);
+            if let Some(row) = self.list.row_at_index(at as i32) {
+                self.list.remove(&row);
+            }
+        }
+        let typed = self.typed.borrow().trim().to_owned();
+        self.web.replace(web_suggestions(answer, &typed));
+        self.add_web();
+        if self.popover.is_visible() {
+            self.popover.present();
+        }
     }
 
     fn move_selection(&self, by: i32) {
@@ -494,23 +761,21 @@ impl Location {
         if count == 0 {
             return;
         }
-        // Between the last and the first is what the user typed.
-        let index = self.list.selected_row().map_or(-1, |row| row.index()) + by;
-        let index = if index < -1 { count - 1 } else if index >= count { -1 } else { index };
+        let index = (self.list.selected_row().map_or(0, |row| row.index()) + by).rem_euclid(count);
         let row = self.list.row_at_index(index);
         self.list.select_row(row.as_ref());
-        let text = self.suggestions.borrow().get(index as usize).map(|suggestion| suggestion.text.clone());
-        self.set_text(&text.unwrap_or_else(|| self.typed.borrow().clone()));
-        if let Some(bounds) = row.and_then(|row| row.compute_bounds(&self.list)) && let Some(scroller) = self.list.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
-            scroller.vadjustment().clamp_page(bounds.y() as f64, (bounds.y() + bounds.height()) as f64);
+        self.show_selected();
+        if let Some(bounds) = row.and_then(|row| row.compute_bounds(&self.list)) {
+            self.scroller.vadjustment().clamp_page(bounds.y() as f64, (bounds.y() + bounds.height()) as f64);
         }
     }
 
     fn activate(&self, new_tab: bool) {
-        if self.popover.is_visible() && let Some(row) = self.list.selected_row() {
-            return self.pick(row.index() as usize, new_tab);
+        let count = self.suggestions.borrow().len();
+        match self.list.selected_row().map(|row| row.index() as usize).filter(|index| *index < count) {
+            Some(index) => self.pick(index, new_tab),
+            None => self.go(self.entry.text().trim(), new_tab),
         }
-        self.go(self.entry.text().trim(), new_tab);
     }
 
     fn go(&self, text: &str, new_tab: bool) {
@@ -545,9 +810,31 @@ impl Location {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        if let Some(source) = self.pulse.take() {
+        for source in [self.pulse.take(), self.asking.take()].into_iter().flatten() {
             source.remove();
         }
         self.popover.unparent();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_of_search_engines() {
+        let answer = r#"["globe",["Globe","globe  browser","globe browser","https://globe.example/","हिंदी","a","b","c","d"],[],{"google:x":[1]}]"#;
+        assert_eq!(web_suggestions(answer, "globe"), ["globe browser", "हिंदी", "a", "b", "c"]);
+        for broken in ["", "<html>", "{}", "[]", r#"["a"]"#, r#"["a",[1,null]]"#] {
+            assert!(web_suggestions(broken, "a").is_empty());
+        }
+    }
+
+    #[test]
+    fn matches_keep_their_place() {
+        assert_eq!(matches("FlatPark - a flat", "flat"), [0..4, 13..17]);
+        // The first letter is longer in lower case.
+        assert_eq!(matches("İstanbul x", "x"), [10..11]);
+        assert!(matches("abc", "").is_empty() && matches("a", "abc").is_empty());
     }
 }

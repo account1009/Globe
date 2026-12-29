@@ -22,7 +22,7 @@ pub struct Inner {
     shown: RefCell<std::rc::Weak<tab::Inner>>,
     overview: adw::TabOverview,
     toolbar: adw::ToolbarView,
-    location: Location,
+    pub location: Location,
     find_bar: gtk::SearchBar,
     find_entry: gtk::SearchEntry,
     find_case: gtk::ToggleButton,

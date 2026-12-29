@@ -283,6 +283,11 @@ pub fn url_for_display(url: &str) -> String {
     take(unsafe { ffi::gb_url_for_display(c(url).as_ptr()) }).unwrap_or_else(|| url.to_owned())
 }
 
+/// Asks a search engine for suggestions. The answer is an event with the same id.
+pub fn fetch_suggestions(id: u64, engine: &str, query: &str) {
+    unsafe { ffi::gb_fetch_suggestions(id, c(engine).as_ptr(), c(query).as_ptr(), false) };
+}
+
 /// Sends the traffic of pages through a proxy. This only has an effect before the engine starts.
 pub fn set_proxy(address: &str) {
     unsafe { ffi::gb_set_proxy(c(address).as_ptr()) };

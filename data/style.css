@@ -85,6 +85,30 @@ window.chrome.dark:not(.incognito) popover.site-panel > contents { color: #e3e3e
 .site-panel button.row:hover { background-color: alpha(currentColor, .08); }
 .site-panel button.row:active { background-color: alpha(currentColor, .14); }
 .site-panel separator { margin: 8px 20px; }
+/* The list of suggestions is one piece with the entry, as wide as it is. */
+window.chrome:not(.narrow) popover.suggestions { --list-color: var(--incognito); --row-color: alpha(currentColor, .12); --mark-color: var(--accent-color); }
+window.chrome:not(.narrow):not(.incognito) popover.suggestions { --list-color: #ffffff; --row-color: #e9e9ea; --mark-color: #0b57d0; }
+window.chrome.dark:not(.narrow):not(.incognito) popover.suggestions { --list-color: #3c3c3c; --row-color: #50504f; --mark-color: #a8c7fa; color: #e3e3e3; }
+window.chrome:not(.narrow) popover.suggestions > contents { padding: 4px 0 8px 0; border: none; border-radius: 0 0 17px 17px; background-color: var(--list-color); box-shadow: 0 6px 8px -1px rgba(0, 0, 0, .3); }
+window.chrome:not(.narrow) popover.suggestions list, window.chrome:not(.narrow) popover.suggestions scrolledwindow, window.chrome:not(.narrow) popover.suggestions viewport { padding: 0; margin: 0; }
+window.chrome:not(.narrow) popover.suggestions row { min-height: 40px; padding: 0; margin: 0; border-radius: 0; }
+window.chrome:not(.narrow) popover.suggestions row:dir(ltr) { margin-right: 16px; border-radius: 0 20px 20px 0; }
+window.chrome:not(.narrow) popover.suggestions row:dir(rtl) { margin-left: 16px; border-radius: 20px 0 0 20px; }
+window.chrome:not(.narrow) popover.suggestions row:hover { background-color: alpha(currentColor, .06); }
+window.chrome:not(.narrow) popover.suggestions row:selected { background-color: var(--row-color); }
+window.chrome:not(.narrow) popover.suggestions row:selected:dir(ltr) { box-shadow: inset 4px 0 var(--mark-color); }
+window.chrome:not(.narrow) popover.suggestions row:selected:dir(rtl) { box-shadow: inset -4px 0 var(--mark-color); }
+window.chrome:not(.narrow) popover.suggestions row image:dir(ltr) { margin: 0 12px 0 10px; }
+window.chrome:not(.narrow) popover.suggestions row image:dir(rtl) { margin: 0 10px 0 12px; }
+window.chrome:not(.narrow) popover.suggestions row button { min-width: 24px; min-height: 24px; padding: 0; margin: 0 16px; opacity: 0; }
+window.chrome:not(.narrow) popover.suggestions row button image { margin: 0; }
+window.chrome:not(.narrow) popover.suggestions row:hover button, window.chrome:not(.narrow) popover.suggestions row:selected button { opacity: 1; }
+window.chrome:not(.narrow) .location.editing.listing { background-color: var(--incognito); box-shadow: 0 0 0 1px var(--incognito), 0 0 8px 1px rgba(0, 0, 0, .3); border-radius: 17px 17px 0 0; }
+window.chrome:not(.narrow) .location.listing entry:focus-within { background-color: var(--incognito); outline: none; border-radius: 17px 17px 0 0; }
+window.chrome:not(.narrow):not(.incognito) .location.editing.listing { background-color: #ffffff; box-shadow: 0 0 0 1px #ffffff, 0 0 8px 1px rgba(0, 0, 0, .3); }
+window.chrome:not(.narrow):not(.incognito) .location.listing entry:focus-within { background-color: #ffffff; }
+window.chrome.dark:not(.narrow):not(.incognito) .location.editing.listing { background-color: #3c3c3c; box-shadow: 0 0 0 1px #3c3c3c, 0 0 8px 1px rgba(0, 0, 0, .4); }
+window.chrome.dark:not(.narrow):not(.incognito) .location.listing entry:focus-within { background-color: #3c3c3c; }
 /* What is typed begins where the address does. */
 window.chrome:not(.narrow) .location entry { padding-left: 9px; padding-right: 9px; }
 window.chrome:not(.narrow) .location entry > image.left:dir(ltr) { margin-left: 0; margin-right: 12px; }

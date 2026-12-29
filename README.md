@@ -19,6 +19,9 @@ Globe is an independent project, not made or endorsed by the Ladybird Browser In
 - **A preview of the page** when you point at a tab
 - **A list of all tabs** with a search, and the tabs you closed last (Ctrl+Shift+A). There is also an overview with
   pictures of the pages
+- **An address bar that says what Enter does**: it is the first suggestion, which is highlighted. Below it are your open tabs, bookmarks,
+  history, and suggestions of the search engine. For these, what you type is sent to it, but not in incognito windows, and
+  not for addresses. Preferences, Search Suggestions turns them off
 - **Dark websites**: in the dark style, Globe also darkens websites that only have a light one. Preferences can turn it off
 - A start page with your bookmarks as pictures of their pages, and the websites that you visit most. Search the bookmarks, drag them
   into order, and choose the columns, rows, sizes and a background image. Or have any website for new tabs
@@ -257,7 +260,7 @@ graphics card. GitHub uses this one.
 
 ## Not there yet
 
-Passkeys and security keys, sidebars of extensions, page translation, printing, location, and search suggestions from the web.
+Passkeys and security keys, sidebars of extensions, page translation, printing, and location.
 Requests of pages for these are declined.
 
 ## Licence

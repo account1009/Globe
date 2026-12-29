@@ -90,6 +90,7 @@ unsafe extern "C" {
     pub fn gb_string_free(text: *mut c_char);
     pub fn gb_url_from_input(text: S) -> *mut c_char;
     pub fn gb_url_for_display(url: S) -> *mut c_char;
+    pub fn gb_fetch_suggestions(id: u64, engine: S, query: S, private: bool);
     pub fn gb_registrable_domain(url: S) -> *mut c_char;
 
     pub fn gb_view_new(private: bool, scale: f64, page_host: u64) -> u64;

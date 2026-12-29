@@ -453,6 +453,7 @@ pub fn show(window: &Window) {
         app::windows().iter().for_each(Window::lay_out);
     });
     general.add(&search);
+    general.add(&switch("Search Suggestions", "Send what is typed in the address bar to the search engine. Not in incognito windows", "search-suggestions", true));
     new_tab_rows(&general);
     general.add(&switch("Reopen Tabs at Start", "Continue where you left off", "restore-session", true));
     general.add(&switch("Ask Where to Save Downloads", "Otherwise they go to the Downloads folder", "ask-download", false));

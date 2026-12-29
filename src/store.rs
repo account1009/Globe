@@ -9,6 +9,8 @@ use std::{cell::RefCell, collections::HashSet, ffi::OsString, fs, os::unix::ffi:
 pub struct SearchEngine {
     pub name: &'static str,
     pub url: &'static str,
+    /// Whether the engine knows where to ask it for suggestions, by this name.
+    pub suggests: bool,
 }
 impl SearchEngine {
     pub fn search(&self, query: &str) -> String {
@@ -20,13 +22,13 @@ impl SearchEngine {
     }
 }
 pub const SEARCH_ENGINES: &[SearchEngine] = &[
-    SearchEngine { name: "DuckDuckGo", url: "https://duckduckgo.com/?q={}" },
-    SearchEngine { name: "Google", url: "https://www.google.com/search?q={}" },
-    SearchEngine { name: "Bing", url: "https://www.bing.com/search?q={}" },
-    SearchEngine { name: "Brave", url: "https://search.brave.com/search?q={}" },
-    SearchEngine { name: "Ecosia", url: "https://www.ecosia.org/search?q={}" },
-    SearchEngine { name: "Startpage", url: "https://www.startpage.com/search?q={}" },
-    SearchEngine { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search={}" },
+    SearchEngine { name: "DuckDuckGo", url: "https://duckduckgo.com/?q={}", suggests: true },
+    SearchEngine { name: "Google", url: "https://www.google.com/search?q={}", suggests: true },
+    SearchEngine { name: "Bing", url: "https://www.bing.com/search?q={}", suggests: true },
+    SearchEngine { name: "Brave", url: "https://search.brave.com/search?q={}", suggests: true },
+    SearchEngine { name: "Ecosia", url: "https://www.ecosia.org/search?q={}", suggests: true },
+    SearchEngine { name: "Startpage", url: "https://www.startpage.com/search?q={}", suggests: true },
+    SearchEngine { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search={}", suggests: false },
 ];
 
 #[derive(Clone, Debug)]
@@ -261,6 +263,19 @@ pub fn suggest(text: &str, limit: usize) -> Vec<Page> {
         }
     }
     result
+}
+/// The title of a page, if the history or a bookmark has it.
+pub fn title(url: &str) -> Option<String> {
+    let page = query("SELECT url, title, visits FROM pages WHERE url = ?1", [url]).pop().map(|(page, _)| page);
+    page.or_else(|| bookmarks().into_iter().find(|page| page.url == url)).map(|page| page.title)
+}
+/// Pages of websites whose name may start with a text, and how often they were visited.
+pub fn pages_of_sites(start: &str) -> Vec<(Page, i64)> {
+    // The history has names in other scripts in their encoded form.
+    let start = if start.is_ascii() { start.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_") } else { "%xn--".to_owned() };
+    let mut pages = query("SELECT url, title, visits FROM pages WHERE url LIKE ?1 ESCAPE '\\' OR url LIKE ?2 ESCAPE '\\'", [format!("http%://{start}%"), format!("http%://www.{start}%")]);
+    pages.extend(bookmarks().into_iter().map(|page| (page, 0)));
+    pages
 }
 pub fn most_visited(limit: usize) -> Vec<Page> {
     let (mut sites, mut hosts) = (Vec::new(), HashSet::new());
