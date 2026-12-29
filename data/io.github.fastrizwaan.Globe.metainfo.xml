@@ -14,7 +14,7 @@
   <launchable type="desktop-id">io.github.fastrizwaan.Globe.desktop</launchable>
   <description>
     <p>Globe is a web browser for GNOME. It shows websites with the engine of the Ladybird browser, which is not based on Chrome, Firefox or Safari.</p>
-    <p>The engine is Ladybird's own, unchanged in how it works. The interface is Globe's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its layout follows GNOME Web 51, but it contains none of GNOME Web's code.</p>
+    <p>The engine is Ladybird's own, unchanged in how it works. The interface is Globe's own: it is written from scratch in Rust with GNOME's toolkits, GTK 4 and libadwaita. Its two styles follow Chrome and GNOME Web 51, but it contains none of their code.</p>
     <ul>
       <li>Tabs that shrink down to their icon, so that many fit, with a preview of the page when you point at one</li>
       <li>A list of open and recently closed tabs with a search, and an overview with pictures of the pages</li>
@@ -23,20 +23,25 @@
       <li>Bookmarks in a sidebar, history, and a list of downloads that is kept</li>
       <li>DNS over HTTPS from the first start, through Cloudflare or a provider that you choose</li>
       <li>Connection recovery: if the network cuts off a website, Globe reconnects with the website's name sent in two parts. This is on by default, and can be turned off in Preferences</li>
+      <li>Two styles: tabs above the address like those of Chrome, which is the default, or the style of GNOME</li>
       <li>Light and dark style, for websites too. Those that only have a light style can be darkened</li>
       <li>Fits narrow windows, with the bars at the bottom</li>
     </ul>
-    <p>The engine is young. Some websites look wrong or do not work yet, so keep another browser for what matters. Extensions, passkeys and printing are not supported.</p>
+    <p>The engine is young. Some websites look wrong or do not work yet, so keep another browser for what matters. Extensions made for Firefox are experimental: many work, some do not. Passkeys and printing are not supported.</p>
     <p>Globe is an independent project, not made or endorsed by the Ladybird Browser Initiative or GNOME.</p>
   </description>
   <screenshots>
     <screenshot type="default">
+      <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/chrome-dark.png</image>
+      <caption>The Chrome style, dark</caption>
+    </screenshot>
+    <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark.png</image>
-      <caption>36 open tabs, with the preview of one</caption>
+      <caption>The GNOME style, with 28 open tabs and the preview of one</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark-new-tab.png</image>
-      <caption>The websites visited most, in the dark style</caption>
+      <caption>The start page, with bookmarks and the websites visited most</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/dark-tab-list.png</image>
@@ -44,7 +49,7 @@
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/tabs.png</image>
-      <caption>36 open tabs in the light style</caption>
+      <caption>The GNOME style, light</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/fastrizwaan/Globe/main/screenshots/page.png</image>
@@ -76,6 +81,19 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.4.0" date="2026-12-29">
+      <description>
+        <ul>
+          <li>A new style, like Chrome: curved tabs above the address, with its sizes and colors, light and dark. It is the default now. To get the previous look back, choose GNOME in Preferences, Application Style</li>
+          <li>In the Chrome style, a panel for the website with the connection, zoom, search in the page and site settings</li>
+          <li>Bookmarks show as pictures of their pages on the start page, which can have its own columns, sizes and background image</li>
+          <li>Tabs from the last session show the icons of their websites before you open them</li>
+          <li>Deleting a website from the history also removes it from the recently closed tabs</li>
+          <li>Extensions are now marked as experimental, and Globe says so when you install one that has not been tested</li>
+          <li>The menu leads to addons.mozilla.org, and Globe says that themes for Firefox are not supported</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.5" date="2026-12-28">
       <description>
         <ul>
