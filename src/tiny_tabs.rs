@@ -68,10 +68,7 @@ mod imp {
                     child.set_child_visible(!icon_only);
                 } else if child.has_css_class("tab-indicator") {
                     indicator = Some(child);
-                } else if let Some(image) = child.downcast_ref::<gtk::Image>() {
-                    // Firefox has no icon for a website without one, if there is a title.
-                    let none = !icon_only && Style::of(tab) == Style::Firefox && image.gicon().is_some_and(|icon| icon.is::<gtk::gio::ThemedIcon>());
-                    image.set_opacity(if none { 0.0 } else { 1.0 });
+                } else if child.is::<gtk::Image>() {
                     icon = Some(child);
                 } else {
                     // The line below a tab that needs attention.
@@ -120,10 +117,7 @@ mod imp {
         for child in children(tab).filter(|child| child.is_visible()) {
             if child.has_css_class("tab-title") {
                 title = Some(child);
-            } else if let Some(image) = child.downcast_ref::<gtk::Image>() {
-                if image.opacity() == 0.0 {
-                    continue;
-                }
+            } else if child.is::<gtk::Image>() {
                 let wide = wish(&child);
                 place(&child, start, wide);
                 start += wide + gap;
@@ -182,6 +176,22 @@ fn guard(tab: &gtk::Widget) {
     glib::timeout_add_local_once(std::time::Duration::from_millis(time), glib::clone!(#[weak] close, move || close.set_can_target(true)));
 }
 
+fn close_button(tab: &gtk::Widget) -> Option<gtk::Button> {
+    children(tab).find(|child| child.has_css_class("tab-close-button")).and_downcast()
+}
+fn dress(close: &gtk::Button, style: Style) {
+    close.set_icon_name(&style.icon("close", "window-close-symbolic"));
+}
+/// Gives the tabs the signs of a style.
+pub fn set_style(bar: &adw::TabBar, style: Style) {
+    fn walk(widget: &gtk::Widget, style: Style) {
+        for child in children(widget) {
+            if child.css_name() != "tab" { walk(&child, style) } else if let Some(close) = close_button(&child) { dress(&close, style) }
+        }
+    }
+    walk(bar.upcast_ref(), style);
+}
+
 pub fn allow(bar: &adw::TabBar) {
     // There is one box for the pinned tabs, and one for the others.
     fn find_boxes(widget: &gtk::Widget, bar: &adw::TabBar, card: &TabCard) {
@@ -213,7 +223,8 @@ pub fn allow(bar: &adw::TabBar) {
                         title.set_can_target(false);
                     }
                     // The card would be behind it.
-                    if let Some(close) = children(&tab).find(|child| child.has_css_class("tab-close-button")) {
+                    if let Some(close) = close_button(&tab) {
+                        dress(&close, Style::of(&tab));
                         close.set_has_tooltip(false);
                         close.connect_opacity_notify(|close| if close.opacity() < 1.0 && close.root().is_some_and(|window| window.has_css_class("strip")) {
                             close.set_opacity(1.0);

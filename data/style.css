@@ -249,7 +249,7 @@ window.firefox:not(.narrow) popover.suggestions row image:dir(ltr) { margin: 0 1
 window.firefox:not(.narrow) popover.suggestions row image:dir(rtl) { margin: 0 10px 0 15px; }
 window.edge:not(.narrow) popover.suggestions row button image, window.firefox:not(.narrow) popover.suggestions row button image { margin: 0; }
 /* Their tabs. */
-window.edge .tab-strip { padding: 0 4px; font-size: .88em; }
+window.edge .tab-strip { padding: 0; font-size: .88em; }
 window.edge .tab-strip tabbar:dir(ltr) { margin-left: -11px; }
 window.edge .tab-strip tabbar:dir(rtl) { margin-right: -11px; }
 window.edge .tab-strip tab .tab-close-button:dir(ltr) { margin-right: -5px; }
@@ -257,10 +257,17 @@ window.firefox .tab-strip tab .tab-close-button:dir(ltr) { margin-right: -3px; }
 window.edge .tab-strip tab .tab-close-button:dir(rtl) { margin-left: -5px; }
 window.firefox .tab-strip tab .tab-close-button:dir(rtl) { margin-left: -3px; }
 window.edge .tab-strip windowcontrols { border-spacing: 0; }
-window.edge .tab-strip windowcontrols > button { min-width: 32px; padding: 0; }
-window.edge .tab-strip windowcontrols > button > image { padding: 6px; background-color: transparent; }
-window.edge .tab-strip windowcontrols > button:hover > image { background-color: alpha(currentColor, .12); }
-window.edge .tab-strip > menubutton { margin: 4px 0; }
+/* The buttons of the window are flat and as high as the strip, as on Windows. */
+window.edge .tab-strip > windowcontrols { margin: 0; }
+window.edge .tab-strip windowcontrols > button { min-width: 46px; margin: 0; padding: 0; border-radius: 0; }
+window.edge .tab-strip windowcontrols > button > image { padding: 0; background-color: transparent; }
+window.edge .tab-strip windowcontrols > button:hover { background-color: alpha(currentColor, .1); }
+window.edge .tab-strip windowcontrols > button:active { background-color: alpha(currentColor, .06); }
+window.edge .tab-strip windowcontrols > button.close:hover { background-color: #c42b1c; color: #ffffff; }
+window.edge .tab-strip windowcontrols > button.close:active { background-color: alpha(#c42b1c, .9); color: #ffffff; }
+window.edge .tab-strip > menubutton { margin: 4px; }
+window.edge .tab-strip > menubutton:dir(ltr) { margin-right: 0; }
+window.edge .tab-strip > menubutton:dir(rtl) { margin-left: 0; }
 window.edge .tab-strip > menubutton > button { min-width: 32px; min-height: 32px; }
 window.edge .tab-strip > menubutton > button image, window.edge .tab-strip box > button image, window.firefox .tab-strip box > button image { -gtk-icon-size: 16px; }
 window.edge .tab-strip box > button { min-width: 30px; min-height: 30px; margin-top: 4px; margin-bottom: 4px; border-radius: 6px; }
@@ -280,6 +287,9 @@ window.edge .tab-strip tabbar tabbox.single-tab tab, window.edge .tab-strip tabb
   background-size: 6px 6px, 6px 6px, 8px 8px, 8px 8px, calc(100% - 28px) 100%, 8px calc(100% - 8px), 8px calc(100% - 8px);
   background-position: 0 100%, 100% 100%, 6px 0, calc(100% - 6px) 0, 14px 0, 6px 100%, calc(100% - 6px) 100%;
 }
+/* It ends where the next one begins. */
+window.edge .tab-strip tabbar tab:selected:dir(ltr), window.edge .tab-strip tabbar tabbox.single-tab tab:dir(ltr) { margin-right: -12px; padding-right: 16px; }
+window.edge .tab-strip tabbar tab:selected:dir(rtl), window.edge .tab-strip tabbar tabbox.single-tab tab:dir(rtl) { margin-left: -12px; padding-left: 16px; }
 window.edge .tab-strip tabbar tabbox > separator { min-width: 1px; margin: 6px 0 10px 1px; }
 window.edge .tab-strip box > separator { margin: 10px 0; }
 window.firefox .tab-strip { padding: 0 6px 0 0; }
@@ -288,6 +298,9 @@ window.firefox .tab-strip tabbar:dir(ltr) { margin-left: -13px; }
 window.firefox .tab-strip tabbar:dir(rtl) { margin-right: -13px; }
 window.firefox .tab-strip box > button:dir(ltr) { margin-left: -9px; margin-right: 8px; }
 window.firefox .tab-strip box > button:dir(rtl) { margin-right: -9px; margin-left: 8px; }
+/* As in Firefox, there is a place to take a window that does not fill the screen. */
+window.firefox:not(.maximized):not(.fullscreen) .tab-strip:dir(ltr) { padding-left: 40px; }
+window.firefox:not(.maximized):not(.fullscreen) .tab-strip:dir(rtl) { padding-right: 40px; }
 window.firefox .tab-strip > menubutton { margin: 7px 6px; }
 window.firefox .tab-strip > menubutton > button { min-width: 30px; min-height: 30px; border-radius: 99px; }
 window.firefox .tab-strip box > button { min-width: 30px; min-height: 30px; margin-top: 7px; margin-bottom: 7px; }

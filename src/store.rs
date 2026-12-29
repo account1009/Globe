@@ -152,7 +152,9 @@ impl Style {
     }
     /// The name of an icon, which is another one in the styles that have their own.
     pub fn icon(self, name: &str, otherwise: &str) -> String {
-        if matches!(self, Style::Edge | Style::Firefox) { format!("globe-{}-{name}-symbolic", self.name()) } else { otherwise.to_owned() }
+        // Chrome has the same arrows as Firefox.
+        let like = if self == Style::Chrome && matches!(name, "back" | "forward" | "reload") { Style::Firefox } else { self };
+        if matches!(like, Style::Edge | Style::Firefox) { format!("globe-{}-{name}-symbolic", like.name()) } else { otherwise.to_owned() }
     }
 }
 pub fn style() -> Style {

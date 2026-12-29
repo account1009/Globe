@@ -3,7 +3,7 @@
 //! button for a new one follows the last of them.
 use adw::{prelude::*, subclass::prelude::*};
 use crate::store::Style;
-use gtk::glib;
+use gtk::{gio, glib};
 
 /// How wide tabs are while there is room.
 fn tab_width(style: Style) -> i32 {
@@ -104,6 +104,8 @@ pub struct TabStrip {
     pub root: gtk::Box,
     /// The buttons of the window at both ends.
     controls: [gtk::WindowControls; 2],
+    /// The buttons in each of these, which GTK makes anew when the window is maximized, for example.
+    _buttons: [gio::ListModel; 2],
     tabs: gtk::Box,
     /// Between the last tab and the button, unless that tab is the one that is shown.
     line: gtk::Separator,
@@ -130,9 +132,19 @@ impl TabStrip {
         root.append(&controls[0]);
         root.append(&tabs);
         root.append(&controls[1]);
-        Self { root, controls, tabs, line }
+        let buttons = controls.clone().map(|controls| {
+            let buttons = controls.observe_children();
+            buttons.connect_items_changed(glib::clone!(#[weak] controls, move |_, _, _, added| if added > 0 {
+                dress(&controls, Style::of(&controls));
+            }));
+            buttons
+        });
+        Self { root, controls, _buttons: buttons, tabs, line }
     }
 
+    pub fn set_style(&self, style: Style) {
+        self.controls.iter().for_each(|controls| dress(controls, style));
+    }
     pub fn show_controls(&self, show: bool) {
         self.controls.iter().for_each(|controls| controls.set_visible(show));
     }
@@ -153,5 +165,21 @@ impl TabStrip {
         self.tabs.remove(bar);
         self.tabs.remove(&self.line);
         self.tabs.remove(new_tab);
+    }
+}
+
+/// The style of Edge has the thin signs of Windows on the buttons of the window.
+fn dress(controls: &gtk::WindowControls, style: Style) {
+    const EDGE: &str = "globe-edge-";
+    for button in std::iter::successors(controls.first_child(), |button| button.next_sibling()) {
+        let Some(image) = button.first_child().and_downcast::<gtk::Image>() else { continue };
+        let Some(name) = image.icon_name() else { continue };
+        let plain = name.strip_prefix(EDGE).unwrap_or(&name);
+        if plain.starts_with("window-") {
+            let wanted = if style == Style::Edge { format!("{EDGE}{plain}") } else { plain.to_owned() };
+            if wanted != name {
+                image.set_icon_name(Some(&wanted));
+            }
+        }
     }
 }

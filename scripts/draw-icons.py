@@ -45,7 +45,13 @@ def draw(style, w):
     icons['new-tab'] = (line(.8, 8, 15.2, 8, w) + line(8, .8, 8, 15.2, w)) if edge else (line(2.5, 8, 13.5, 8, w) + line(8, 2.5, 8, 13.5, w))
     icons['tabs'] = lines(w, (2.6, 5.6), (8, 10.6), (13.4, 5.6)) if edge else (lines(w, (6.5, 13.2), (3.2, 13.2), (1.6, 11.6), (1.6, 4.4), (3.2, 2.8), (11.8, 2.8), (13.4, 4.4), (13.4, 5.2)) + line(7.5, 3.4, 12.8, 3.4, 2) + ring(10.8, 9.6, 2.9, w) + line(13, 11.8, 15.2, 14, w))
     icons['search'] = ring(6.4, 6.4, 5.3 if edge else 4.9, w) + line(10.2, 10.2, 15, 15, w)
+    icons['close'] = line(3.5, 3.5, 12.5, 12.5, 1.1) + line(3.5, 12.5, 12.5, 3.5, 1.1)
     if edge:
+        # The buttons of a window, as on Windows.
+        icons['window-close'] = icons['close']
+        icons['window-minimize'] = 'M3 8H13V9H3z'
+        icons['window-maximize'] = frame(3, 3, 10, 10, 1.5, 1)
+        icons['window-restore'] = frame(3, 5, 8, 8, 1.5, 1) + lines(1, (5.6, 3.5), (11, 3.5), (12.5, 5), (12.5, 10.4))
         icons['website'] = ring(8, 8, 7.2, w) + line(1.2, 5.6, 14.8, 5.6, w) + line(1.2, 10.4, 14.8, 10.4, w) + arc(17.6, 8, 12.8, w, 146, 214) + arc(-1.6, 8, 12.8, w, -34, 34)
         icons['site'] = ring(8, 8, 7.4, w) + line(8, 7.2, 8, 11.6, w) + disc(8, 4.6, .8)
         icons['library'] = lines(w, (8.6, 10.9), (5.8, 9.4 + 1.6), (2.6, 13.4), (3.4, 9), (.8, 6.4), (4.4, 5.9), (6.2, 2.4), (7.8, 5.6)) + line(10, 5.6, 15.4, 5.6, w) + line(10, 8.6, 15.4, 8.6, w) + line(10, 11.6, 15.4, 11.6, w)

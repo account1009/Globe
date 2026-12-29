@@ -55,7 +55,7 @@ pub struct Inner {
     /// Whether the window is laid out like that of Chrome, and whether the button for reloading is where that has it.
     style: Cell<Style>,
     /// The buttons whose icons are not the same in all styles, with the names of these.
-    styled: [(gtk::Button, &'static str, &'static str); 2],
+    styled: [(gtk::Button, &'static str, &'static str); 4],
     forward: gtk::Button,
     library: gtk::Button,
     /// Round off the page in the style of Edge.
@@ -185,8 +185,8 @@ impl Window {
         header_places[1].set_visible(false);
 
         let bottom = gtk::Box::builder().homogeneous(true).css_classes(["toolbar"]).build();
-        bottom.append(&button("go-previous-symbolic", "Back", "win.back"));
-        bottom.append(&button("go-next-symbolic", "Forward", "win.forward"));
+        let below = [button("go-previous-symbolic", "Back", "win.back"), button("go-next-symbolic", "Forward", "win.forward")];
+        below.iter().for_each(|button| bottom.append(button));
         bottom.append(&adw::TabButton::builder().view(&tabs).action_name("win.overview").tooltip_text("View Open Tabs").build());
         bottom.append(&button("globe-library-symbolic", "Bookmarks", "win.bookmarks"));
         bottom.append(&extensions.lists[1]);
@@ -222,7 +222,9 @@ impl Window {
         toasts.add_css_class("page-place");
         let toolbar = adw::ToolbarView::builder().top_bar_style(adw::ToolbarStyle::RaisedBorder).bottom_bar_style(adw::ToolbarStyle::RaisedBorder).css_classes(["browser"]).build();
         let strip = TabStrip::new(&tabs);
-        let styled = [(back, "back", "go-previous-symbolic"), (forward.clone(), "forward", "go-next-symbolic")];
+        let [back_below, forward_below] = below;
+        let (previous, next) = ("go-previous-symbolic", "go-next-symbolic");
+        let styled = [(back, "back", previous), (forward.clone(), "forward", next), (back_below, "back", previous), (forward_below, "forward", next)];
         forward.connect_sensitive_notify(|forward| show_forward(forward));
         let bar_place = adw::Bin::builder().child(&bar).build();
         toolbar.add_top_bar(&strip.root);
@@ -681,6 +683,8 @@ impl Window {
             }
             self.library.set_icon_name(&if style == Style::Edge { style.icon("library", "") } else { "globe-library-symbolic".to_owned() });
             self.location.set_style(style);
+            self.strip.set_style(style);
+            tiny_tabs::set_style(&self.bar, style);
             show_forward(&self.forward);
             // The icon of websites without one is not the same.
             self.all_tabs().iter().for_each(|tab| self.tab_changed(tab));
