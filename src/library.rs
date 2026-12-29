@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The sidebar with the bookmarks, and the dialogs with the history and the downloads.
-use crate::{app, downloads, engine, start_page, store::{self, Page}, window::Window, shortcuts};
+use crate::{app, downloads, engine, keyboard, start_page, store::{self, Page}, window::Window, shortcuts};
 use adw::prelude::*;
 use gtk::glib;
 use std::{cell::RefCell, rc::Rc};
@@ -90,7 +90,9 @@ impl Bookmarks {
         self.edit.set_active(false);
         self.search.set_text("");
         self.fill(window);
-        if !self.search.is_visible() || !self.search.grab_focus() {
+        if self.search.is_visible() && self.search.grab_focus() {
+            keyboard::show_for(&self.search);
+        } else {
             self.edit.grab_focus();
         }
     }
@@ -241,6 +243,7 @@ fn show_list(window: &Window, what: ListDialog) -> (adw::Dialog, gtk::Box, Rc<dy
     fill();
     dialog.present(Some(&window.window));
     search.grab_focus();
+    keyboard::show_for(&search);
     (dialog, content, fill)
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The address bar in the middle of the header bar. It shows the site between the site menu and the reload button, and
 //! turns into a text entry with suggestions below it once it is clicked.
-use crate::{app, engine, shortcuts, site_panel::SitePanel, start_page, store::{self, Style}, tab::Tab};
+use crate::{app, engine, keyboard, shortcuts, site_panel::SitePanel, start_page, store::{self, Style}, tab::Tab};
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use std::{cell::{Cell, RefCell}, collections::HashMap, ops::Range, rc::Rc, time::Duration};
 
@@ -310,7 +310,17 @@ impl Location {
         self.entry.connect_icon_press(|entry, position| if position == gtk::EntryIconPosition::Secondary {
             entry.set_text("");
             entry.grab_focus();
+            keyboard::show_for(entry);
         });
+        // GTK leaves the keyboard away while text is selected, and here that can be all there is to tap on.
+        let taps = gtk::EventControllerLegacy::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+        taps.connect_event(glib::clone!(#[weak(rename_to = entry)] self.entry, #[upgrade_or] glib::Propagation::Proceed, move |_, event| {
+            if event.event_type() == gdk::EventType::TouchEnd && entry.selection_bounds().is_some() {
+                keyboard::show_for(&entry);
+            }
+            glib::Propagation::Proceed
+        }));
+        self.entry.add_controller(taps);
         self.entry.connect_activate({ let get = get.clone(); move |_| if let Some(this) = get() { this.activate(false) } });
         self.list.connect_row_activated({ let get = get.clone(); move |_, row| if let Some(this) = get() { this.pick(row.index() as usize, false) } });
 
@@ -419,6 +429,7 @@ impl Location {
         self.entry.grab_focus();
         // The cursor is at the start, so that a long address shows the website and not its end.
         self.entry.select_region(-1, 0);
+        keyboard::show_for(&self.entry);
     }
 
     pub fn leave(&self) {

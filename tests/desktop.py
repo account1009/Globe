@@ -56,6 +56,7 @@ try:
     env.update(WAYLAND_DISPLAY=name, GDK_BACKEND='wayland', GSETTINGS_BACKEND='memory', GTK_A11Y='none')
     env.pop('DISPLAY', None)
     if 'input' in name_of_steps: env['GTK_IM_MODULE'] = 'gtk-im-context-simple' # composes by itself, as there is no IBus here
+    if 'keyboard' in name_of_steps: env['WAYLAND_DEBUG'] = '1' # tells in app.log what the desktop is asked for
     # Downloads of the test must not end up in the user's folder.
     os.makedirs(out + '/config', exist_ok=True); os.makedirs(out + '/downloads', exist_ok=True)
     open(out + '/config/user-dirs.dirs', 'w').write(f'XDG_DOWNLOAD_DIR="{out}/downloads"\n'); env['XDG_CONFIG_HOME'] = out + '/config'

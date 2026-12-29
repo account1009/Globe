@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The widget that shows a page's frames and passes input on to it.
-use crate::{engine::{self, Frame}, ffi, shortcuts, store, window::Window};
+use crate::{engine::{self, Frame}, ffi, keyboard, shortcuts, store, window::Window};
 use adw::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk, prelude::*};
 use std::{cell::{Cell, RefCell}, collections::VecDeque, time::{Duration, Instant}};
@@ -16,6 +16,8 @@ const PAGE_END_WAIT: Duration = Duration::from_millis(400);
 /// How long a page gets to show a new size by itself, and then between the times that Globe asks for it.
 /// Enough for a tab in the overview on a screen with many pixels.
 const PREVIEW_WIDTH: f32 = 480.0;
+/// For what a page does with a tap, such as to put the cursor into a text field.
+const TAP_WAIT: Duration = Duration::from_millis(200);
 const RESIZE_WAIT: Duration = Duration::from_millis(100);
 const REPAINT_WAIT: Duration = Duration::from_millis(500);
 const BUFFER_WAIT: Duration = Duration::from_millis(30);
@@ -51,6 +53,8 @@ mod imp {
         pub fills_screen: Cell<bool>,
         pub im: RefCell<Option<gtk::IMMulticontext>>,
         pub im_enabled: Cell<bool>,
+        /// When the page was last tapped on.
+        pub tapped: Cell<Option<Instant>>,
         pub im_filtering: Cell<bool>,
         pub im_composing: Cell<bool>,
         pub im_committed: RefCell<Option<String>>,
@@ -416,6 +420,10 @@ impl PageView {
             if imp.im_enabled.replace(enabled) != enabled {
                 if enabled && self.has_focus() {
                     im.focus_in();
+                    // Not when a page does this by itself.
+                    if imp.tapped.take().is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+                        keyboard::show(im);
+                    }
                 } else {
                     im.focus_out();
                     im.reset();
@@ -796,9 +804,11 @@ impl PageView {
                 if caught.get() {
                     return;
                 }
+                widget.imp().tapped.set(Some(Instant::now()));
                 for kind in [2, 0, 1] {
                     widget.send_mouse(kind, if kind == 2 { 0 } else { 1 }, gdk::ModifierType::empty(), 1);
                 }
+                widget.keep_keyboard();
                 return;
             }
             if !store::flag("touch-momentum", true) {
@@ -857,6 +867,18 @@ impl PageView {
         focus.connect_enter(glib::clone!(#[weak(rename_to = widget)] self, move |_| widget.focus_changed(true)));
         focus.connect_leave(glib::clone!(#[weak(rename_to = widget)] self, move |_| widget.focus_changed(false)));
         self.add_controller(focus);
+    }
+
+    /// Brings back the keyboard for the text field that the page is in already, unless the tap was for something else.
+    fn keep_keyboard(&self) {
+        if self.imp().im_enabled.get() {
+            glib::timeout_add_local_once(TAP_WAIT, glib::clone!(#[weak(rename_to = widget)] self, move || {
+                let imp = widget.imp();
+                if let Some(im) = &*imp.im.borrow() && imp.im_enabled.get() && widget.has_focus() {
+                    keyboard::show(im);
+                }
+            }));
+        }
     }
 
     fn focus_changed(&self, focused: bool) {

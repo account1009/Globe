@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window, laid out as GNOME Web is: one header bar with the address in the middle and tabs below it.
 //! In a narrow window the bar goes to the bottom, with its buttons in a row below it, and bookmarks slide in from the side.
-use crate::{app, closed, dialogs, downloads, engine, extensions, ffi, library, location::Location, preferences, shortcuts, store::{self, Style}, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
+use crate::{app, closed, dialogs, downloads, engine, extensions, ffi, keyboard, library, location::Location, preferences, shortcuts, store::{self, Style}, tab::{self, Tab}, tab_drag, tab_list::TabList, tab_strip::{self, TabStrip}, tiny_tabs};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
@@ -278,6 +278,7 @@ impl Window {
         }
         this.window.add_breakpoint(narrow);
         shortcuts::add_to(&this.window);
+        keyboard::watch(&this.window);
         this.add_actions();
         this.connect_tabs();
         this.connect_find();
@@ -355,6 +356,7 @@ impl Window {
             w.find_bar.set_search_mode(true);
             w.find_entry.grab_focus();
             w.find_entry.select_region(0, -1);
+            keyboard::show_for(&w.find_entry);
         });
         add("find-next", |w| on_view(w, |view| unsafe { ffi::gb_view_find_step(view, 1) }));
         add("find-previous", |w| on_view(w, |view| unsafe { ffi::gb_view_find_step(view, -1) }));
@@ -511,7 +513,18 @@ impl Window {
         self.overview.connect_create_tab(move |_| {
             let window = Window(weak.upgrade().expect("the overview is part of its window"));
             let tab = window.open_new_tab();
-            window.tabs.page(&tab.root)
+            let page = window.tabs.page(&tab.root);
+            // The overview takes the focus along as it closes.
+            let (weak, opened) = (weak.clone(), page.clone());
+            glib::timeout_add_local_once(OVERVIEW_CLOSES, move || if let Some(window) = weak.upgrade().map(Window)
+                && !window.overview.is_open()
+                && window.tabs.selected_page().is_some_and(|page| page == opened)
+                && window.window.visible_dialog().is_none()
+                && !gtk::prelude::GtkWindowExt::focus(&window.window).is_some_and(|focus| focus.is::<gtk::Text>() && focus.is_mapped())
+            {
+                window.focus_location();
+            });
+            page
         });
     }
 

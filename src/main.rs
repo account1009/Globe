@@ -8,6 +8,7 @@ mod engine;
 mod extensions;
 mod ffi;
 mod glide;
+mod keyboard;
 mod library;
 mod location;
 mod menu;

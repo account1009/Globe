@@ -1,0 +1,53 @@
+# How often Globe has asked for the keyboard on the screen, which needs a desktop that knows version 2 of text-input-v3.
+# It must come with a finger, but not for the page itself, the overview, a blank place, real keys or the mouse:
+# 1 2 2 3 4 4 5 5 6, then 6 as there are no bookmarks to search, and 6.
+wait 5
+tap 100 67
+wait 1
+sh echo page field $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 100 67
+wait 1
+sh echo page field again $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 250 400
+wait 1
+sh echo page itself $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 180 656
+wait 1
+shot address
+sh echo address $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 60 656
+wait 1
+sh echo selected address $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 180 697
+wait 1.5
+sh echo overview $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 180 680
+wait 2
+shot new_tab
+sh echo new tab $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 180 350
+wait 1
+sh echo blank $(grep -ac 'show_input_panel()' $OUT/app.log)
+tap 322 697
+wait 1.5
+tap 133 472
+wait 1.5
+shot history
+sh echo history $(grep -ac 'show_input_panel()' $OUT/app.log)
+key Escape
+wait 1
+tap 250 697
+wait 1.5
+shot bookmarks
+sh echo bookmarks $(grep -ac 'show_input_panel()' $OUT/app.log)
+key Escape
+wait 1
+key ctrl+l
+wait 1
+key ctrl+h
+wait 1.5
+key Escape
+wait 1
+click 180 656
+wait 1
+sh echo keys and mouse $(grep -ac 'show_input_panel()' $OUT/app.log)
