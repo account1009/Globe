@@ -89,6 +89,19 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.0" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Two more application styles, which look like Edge and Firefox. Choose in Preferences, Application Style</li>
+          <li>Ctrl+Shift+T and the list of tabs also open closed windows again, with all their tabs, and this still works after a restart</li>
+          <li>The address bar shows what Enter will do, with suggestions of the search engine. Preferences can turn these off</li>
+          <li>Close the tabs to the right of one from its menu</li>
+          <li>Tabs can be dragged to other windows in more places, and Globe no longer stops responding after such a drag</li>
+          <li>New tabs always get their look after the first one was moved</li>
+          <li>The Chrome style has arrows for back and forward, and a small sign for sound on tabs</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-29">
       <description>
         <ul>
